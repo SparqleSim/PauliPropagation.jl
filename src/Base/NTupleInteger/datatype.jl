@@ -275,8 +275,7 @@ function _joinlimbsir(name::String, arg::Int, N::Int)
 end
 
 # The highest limb that differs decides, as the integer order does.
-# Up to 8 limbs, the limbs are joined into one integer, which LLVM compares by a chain of subtractions with borrow.
-# Above that, where its code for the joined integer grows, the highest limb that differs is found as the one with the highest score, which is odd where x is the smaller, so the comparison is a maximum over the limbs with no branch on which limb differs.
+# At every number of limbs, the limbs are joined into one integer, which LLVM compares by a chain of subtractions with borrow.
 @generated function Base.isless(x::NTupleInteger{N}, y::NTupleInteger{N}) where {N}
     if N == 1
         return quote
@@ -284,27 +283,16 @@ end
             return x.limbs[1] < y.limbs[1]
         end
     end
-    if N <= 8
-        ir = """
-            $(_joinlimbsir("x", 0, N))
-            $(_joinlimbsir("y", 1, N))
-            %less = icmp ult i$(64N) %x, %y
-            %byte = zext i1 %less to i8
-            ret i8 %byte
-            """
-        return quote
-            Base.@_inline_meta
-            return Base.llvmcall($ir, Bool, Tuple{NTuple{$N,UInt64},NTuple{$N,UInt64}}, x.limbs, y.limbs)
-        end
-    end
+    ir = """
+        $(_joinlimbsir("x", 0, N))
+        $(_joinlimbsir("y", 1, N))
+        %less = icmp ult i$(64N) %x, %y
+        %byte = zext i1 %less to i8
+        ret i8 %byte
+        """
     return quote
         Base.@_inline_meta
-        top = zero(UInt64)
-        Base.Cartesian.@nexprs $N k -> begin
-            score_k = ifelse(x.limbs[k] != y.limbs[k], UInt64(2k) | UInt64(x.limbs[k] < y.limbs[k]), zero(UInt64))
-            top = max(top, score_k)
-        end
-        return isodd(top)
+        return Base.llvmcall($ir, Bool, Tuple{NTuple{$N,UInt64},NTuple{$N,UInt64}}, x.limbs, y.limbs)
     end
 end
 
