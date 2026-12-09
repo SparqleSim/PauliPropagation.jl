@@ -639,6 +639,10 @@ end
     # a rotation in a mixed layer is recognised however it lists its qubits
     swapped = [PauliRotation([:X, :Z], [1, 2]), PauliRotation([:Z, :X], [4, 3]), CliffordGate(:H, 5), CliffordGate(:H, 6)]
     @test symmetrypropagate(SiteSymmetry(6, [[3, 4, 1, 2, 6, 5]]), [GateLayer(swapped)], PauliSum(6), [[0.7, 0.7]]) isa PauliSum
+    # in a mixed layer a T gate is the Z rotation by π/4 that it is
+    tmixed = [TGate(1), PauliRotation(:Z, 2), CliffordGate(:H, 3), CliffordGate(:H, 4)]
+    @test symmetrypropagate(SiteSymmetry(4, [[2, 1, 4, 3]]), [GateLayer(tmixed)], PauliSum(4), [[π / 4]]) isa PauliSum
+    @test_throws ArgumentError symmetrypropagate(SiteSymmetry(4, [[2, 1, 4, 3]]), [GateLayer(tmixed)], PauliSum(4), [[0.5]])
     # docstrings are bound to the exported names
     @test !occursin("No documentation", string(@doc symmetrypropagate))
     @test !occursin("No documentation", string(@doc symmetrycircuit))

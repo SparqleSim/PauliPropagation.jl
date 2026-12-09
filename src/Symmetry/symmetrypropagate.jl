@@ -121,12 +121,15 @@ end
 const _SYMMETRIC_CLIFFORDS = (:CZ, :SWAP, :ZZpihalf, :CZ_transpose, :SWAP_transpose, :ZZpihalf_transpose)
 
 # A gate as (type, qubits, other fields, parameter) with its qubits replaced by their images under
-# `perm`. A Pauli rotation is keyed by its permuted Pauli string instead. Other fields are
-# compared as they are, so gates caching qubit-dependent data only match their own copies.
+# `perm`. A Pauli rotation, a T gate among them, is keyed by its permuted Pauli string and its
+# angle instead. Other fields are compared as they are, so gates caching qubit-dependent data
+# only match their own copies.
 function _gatekey(gate, perm)
+    if _isrotation(gate)
+        return (PauliRotation, _permute(_paulistringof(getinttype(length(perm)), _rotationof(gate)), perm), _angleof(gate))
+    end
     inner = gate isa FrozenGate ? gate.gate : gate
     param = gate isa FrozenGate ? gate.parameter : nothing
-    inner isa PauliRotation && return (PauliRotation, _permute(_paulistringof(getinttype(length(perm)), inner), perm), param)
     qubits = map(q -> perm[q], _gatequbits(gate))
     inner isa CliffordGate && inner.symbol in _SYMMETRIC_CLIFFORDS && (qubits = Tuple(sort(collect(qubits))))
     others = Tuple(getfield(inner, name) for name in fieldnames(typeof(inner)) if name ∉ (:qinds, :qind))
