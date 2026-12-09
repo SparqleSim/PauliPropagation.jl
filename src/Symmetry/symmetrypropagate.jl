@@ -83,15 +83,30 @@ end
 
 ## The checks behind `check=true`
 
-# a rotation layer must commute and be G-invariant for the merges inside and after it to be exact
-function _checkrotationlayer(G::AbstractSiteSymmetry, pstrs, angles)
-    all(commutes(pstrs[ii], pstrs[jj]) for ii in eachindex(pstrs) for jj in ii+1:lastindex(pstrs)) || throw(ArgumentError(
-        "A layer of Pauli rotations given in the circuit does not commute. Build it with `PauliRotationLayer`, which checks, or pass `check=false`."))
-    perm = _breakinggenerator(G, _angles(pstrs, angles))
-    perm === nothing || throw(ArgumentError(
-        "A layer of Pauli rotations is not invariant under $(G): the site permutation $(perm) maps one of its " *
-        "gates to a gate that is missing or has a different angle. Pass `check=false` to skip this test."))
-    return nothing
+# A rotation layer must commute and be G-invariant for the merges inside and after it to be
+# exact. `pstrs` and `angles` are the `_rotationdata` of `gates`, which the errors name.
+function _checkrotationlayer(G::AbstractSiteSymmetry, gates, pstrs, angles)
+    for ii in eachindex(pstrs), jj in ii+1:lastindex(pstrs)
+        commutes(pstrs[ii], pstrs[jj]) || throw(ArgumentError(
+            "The gates $(gates[ii]) and $(gates[jj]) of a layer given in the circuit do not commute. " *
+            "Build the layer with `PauliRotationLayer`, which checks, or pass `check=false`."))
+    end
+    A = _angles(pstrs, angles)
+    perm = _breakinggenerator(G, A)
+    perm === nothing && return nothing
+    # the first gate that the permutation maps to no rotation of the layer with the same angle
+    shifts = _shiftsof(perm)
+    broken = findfirst(k -> !_hasrotation(A, _permutesites(pstrs[k], shifts), A[pstrs[k]]), eachindex(pstrs))
+    throw(ArgumentError(
+        "A layer of $(length(gates)) Pauli rotations is not invariant under $(G): $(_permutationtext(perm)) maps the gate " *
+        "$(gates[broken]) to a rotation that the layer does not hold with that angle. Pass `check=false` to skip this test."))
+end
+
+# a site permutation in words: a swap by its two sites, any other by the images of the sites
+function _permutationtext(perm)
+    moved = findall(site -> perm[site] != site, eachindex(perm))
+    length(moved) == 2 && return "the swap of sites $(moved[1]) and $(moved[2])"
+    return "the site permutation $(perm)"
 end
 
 # the qubits a gate acts on, in the order the gate lists them, or `nothing` if unknown
@@ -140,7 +155,7 @@ function _checkotherlayer(G::AbstractSiteSymmetry, gates)
     end
     for perm in generators(G), gate in gates
         get(counts, _gatekey(gate, perm), 0) == counts[_gatekey(gate, identity_perm)] || throw(ArgumentError(
-            "A layer is not invariant under $(G): the site permutation $(perm) maps the gate $(gate) to a gate " *
+            "A layer is not invariant under $(G): $(_permutationtext(perm)) maps the gate $(gate) to a gate " *
             "that is missing or differs. Pass `check=false` to skip this test."))
     end
     return nothing
@@ -244,7 +259,7 @@ function _plan(G::AbstractSiteSymmetry, circuit, thetas; order, subgroups::Bool,
         if all(_isrotation, gates)
             pstrs, angles = _rotationdata(TT, gates)
             append!(plan, get!(plans, (pstrs, angles)) do
-                check && _checkrotationlayer(G, pstrs, angles)
+                check && _checkrotationlayer(G, gates, pstrs, angles)
                 subgroups ? _rotationplan(G, gates, pstrs, angles, order) : _wholelayerplan(G, gates)
             end)
         else

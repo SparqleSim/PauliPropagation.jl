@@ -488,8 +488,16 @@ end
     circuit = heisenbergtrottercircuit(nq, 1; topology=_sp_alltoall(nq))
     obs = _sp_observable(nq)
     S = PermutationSymmetry(nq)
-    # unequal angles break the symmetry of a layer
+    # unequal angles break the symmetry of a layer, and the error names the permutation and the first gate it breaks on
     @test_throws ArgumentError symmetrypropagate(S, circuit, obs, 0.1 .* (1:countparameters(circuit)))
+    message = try
+        symmetrycircuit(S, circuit, 0.1 .* (1:countparameters(circuit)); heisenberg=false)
+    catch err
+        err.msg
+    end
+    @test occursin("the swap of sites 1 and 2", message) && occursin("PauliRotation([:X, :X], [1, 3]), parameter = 0.2", message)
+    @test occursin("15 Pauli rotations", message)
+    @test PP._permutationtext([2, 3, 1]) == "the site permutation [2, 3, 1]"
     # a layer given in the circuit that does not commute
     @test_throws ArgumentError symmetrypropagate(S, [GateLayer(circuit; guaranteed_commutes=true)], obs, [fill(0.1, countparameters(circuit))])
     # a misspelled keyword is refused, since the gates would ignore it; a keyword unlike any known one passes on
