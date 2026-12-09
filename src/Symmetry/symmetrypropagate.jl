@@ -15,36 +15,36 @@ _islayer(gate) = gate isa GateLayer || (gate isa FrozenGate && gate.gate isa Gat
 _frozengates(layer::GateLayer) = layer.gates                                     # a layer without parameters
 _frozengates(layer::FrozenGate{<:GateLayer}) = freeze(layer.gate.gates, layer.parameter)
 
-# The layers of a frozen circuit, each a vector of gates that commute with each other and are of
-# one kind, Pauli rotations or other gates. A gate joins the earliest layer of its kind that it
-# reaches walking back over layers whose gates on its qubits all commute with it (`commutes`,
-# Gates/gatelayers.jl), so that e.g. the RX, RZ, RX of a circuit written qubit by qubit form three
-# layers over all qubits. The layers applied in order give the same operator as the circuit. A
-# layer given in the circuit stays as it is, whatever its gates, and no gate is moved past it.
-function _commutinglayers(circuit)
-    layers = Vector{Gate}[]
+# The layers of a frozen circuit, each as the positions of its entries: gates that commute with
+# each other and are of one kind, Pauli rotations or other gates. A gate joins the earliest layer
+# of its kind that it reaches walking back over layers whose gates on its qubits all commute with
+# it (`commutes`, Gates/gatelayers.jl), so that e.g. the RX, RZ, RX of a circuit written qubit by
+# qubit form three layers over all qubits. The layers applied in order give the same operator as
+# the circuit. A layer given in the circuit is a layer of its own, whatever its gates, and no
+# gate is moved past it.
+function _layerpositions(circuit)
+    layers = Vector{Int}[]
     # the layers gathered since the last given layer, which a gate may still join, and for each
-    # its gates on each qubit, so that a gate is only compared with the gates it shares a qubit with
-    runs = Vector{Gate}[]
-    runs_on_qubit = Dict{Int,Vector{Gate}}[]
-    for gate in circuit
+    # its positions on each qubit, so that a gate is only compared with the gates it shares a qubit with
+    runs = Vector{Int}[]
+    runs_on_qubit = Dict{Int,Vector{Int}}[]
+    for (position, gate) in enumerate(circuit)
         if _islayer(gate)
             append!(layers, runs)
             empty!(runs)
             empty!(runs_on_qubit)
-            gates = _frozengates(gate)
-            isempty(gates) || push!(layers, collect(Gate, gates))
+            push!(layers, [position])
             continue
         end
-        run = _joinedrun(gate, runs, runs_on_qubit)
+        run = _joinedrun(gate, circuit, runs, runs_on_qubit)
         if run == 0
-            push!(runs, Gate[])
-            push!(runs_on_qubit, Dict{Int,Vector{Gate}}())
+            push!(runs, Int[])
+            push!(runs_on_qubit, Dict{Int,Vector{Int}}())
             run = length(runs)
         end
-        push!(runs[run], gate)
+        push!(runs[run], position)
         for qind in qinds(gate)
-            push!(get!(Vector{Gate}, runs_on_qubit[run], qind), gate)
+            push!(get!(Vector{Int}, runs_on_qubit[run], qind), position)
         end
     end
     return append!(layers, runs)
@@ -53,31 +53,92 @@ end
 # The layer that `gate` joins, or 0 if it starts a new one: the earliest of its kind, a Pauli
 # rotation or not, that it reaches walking back over layers whose gates on its qubits all commute
 # with it.
-function _joinedrun(gate, runs, runs_on_qubit)
+function _joinedrun(gate, circuit, runs, runs_on_qubit)
     joined = 0
     for run in reverse(eachindex(runs))
         for qind in qinds(gate)
-            all(other -> commutes(gate, other), get(runs_on_qubit[run], qind, ())) || return joined
+            all(position -> commutes(gate, circuit[position]), get(runs_on_qubit[run], qind, ())) || return joined
         end
-        if _isrotation(gate) == _isrotation(first(runs[run]))
+        if _isrotation(gate) == _isrotation(circuit[first(runs[run])])
             joined = run
         end
     end
     return joined
 end
 
-# Without the check the caller asserts the invariance, and can only do so for what the circuit
-# shows: consecutive layers of gates other than rotations then form one block, merged after it.
-function _joinotherlayers(layers)
-    blocks = Vector{Gate}[]
-    for gates in layers
-        if !all(_isrotation, gates) && !isempty(blocks) && !all(_isrotation, blocks[end])
-            append!(blocks[end], gates)
-        else
-            push!(blocks, copy(gates))
+# the gates at these positions of a frozen circuit, a given layer replaced by its gates
+_layergates(circuit, positions) =
+    Gate[gate for position in positions for gate in (_islayer(circuit[position]) ? _frozengates(circuit[position]) : (circuit[position],))]
+
+# the layers of a frozen circuit as their gates; a given layer without gates is no layer
+_commutinglayers(circuit) = filter!(!isempty, [_layergates(circuit, positions) for positions in _layerpositions(circuit)])
+
+
+## Merging without the check
+
+# A merge is exact when the gates still to come are invariant. With the check that is verified
+# layer by layer. Without it the caller vouches for the circuit, and can only do so for what the
+# circuit shows, its pieces as written: every run of consecutive gates other than rotations, and
+# every layer of rotations found among consecutive rotations. The layers are still found as with
+# the check, which may take gates from several pieces. So the sum is merged only where every
+# piece is applied completely or not at all: the gates still to come are then whole pieces, and
+# the merge is exact if the pieces are invariant, and also if the layers are, as with the check.
+# Where a piece is split the merge is left out, which costs memory and never accuracy.
+
+# The piece of every position of a frozen circuit (0 for none) and the number of positions of
+# every piece. A layer given in the circuit is a piece of its own if it holds only rotations and
+# counts as other gates if not; one without gates belongs to no piece and ends none.
+function _writtenpieces(circuit)
+    piece = zeros(Int, length(circuit))
+    sizes = Int[]
+    stretch = Int[]         # the positions of the consecutive entries of one kind gathered so far
+    for (position, entry) in enumerate(circuit)
+        gates = _islayer(entry) ? _frozengates(entry) : nothing
+        gates !== nothing && isempty(gates) && continue
+        if gates !== nothing && all(_isrotation, gates)
+            _closestretch!(piece, sizes, stretch, circuit)
+            push!(sizes, 1)
+            piece[position] = length(sizes)
+            continue
         end
+        if !isempty(stretch) && _isrotation(entry) != _isrotation(circuit[first(stretch)])
+            _closestretch!(piece, sizes, stretch, circuit)
+        end
+        push!(stretch, position)
     end
-    return blocks
+    _closestretch!(piece, sizes, stretch, circuit)
+    return piece, sizes
+end
+
+# the pieces of a stretch: the layers of a stretch of rotations, or all of a stretch of other gates
+function _closestretch!(piece, sizes, stretch, circuit)
+    isempty(stretch) && return
+    parts = _isrotation(circuit[first(stretch)]) ? _layerpositions(circuit[stretch]) : [collect(eachindex(stretch))]
+    for part in parts
+        push!(sizes, length(part))
+        piece[stretch[part]] .= length(sizes)
+    end
+    empty!(stretch)
+    return
+end
+
+# for every layer, in the order the layers are applied, whether no piece is split before it and after it
+function _wholepieces(layers, piece, sizes)
+    applied = zeros(Int, length(sizes))
+    nsplit = 0
+    whole = Tuple{Bool,Bool}[]
+    for positions in layers
+        before = nsplit == 0
+        for position in positions
+            index = piece[position]
+            index == 0 && continue
+            applied[index] += 1
+            applied[index] == 1 && (nsplit += 1)
+            applied[index] == sizes[index] && (nsplit -= 1)
+        end
+        push!(whole, (before, nsplit == 0))
+    end
+    return whole
 end
 
 
@@ -210,15 +271,15 @@ it reads in the order the gates are applied.
 - `check=true`: verify that rotation layers commute and are `G`-invariant, angles included
   (two angles count as equal within `1e-10`), and that other gates commute and are invariant as
   a set. `check=false` skips these tests, for gates whose invariance cannot be verified. The
-  layers are found as with the check, and consecutive layers of gates other than rotations then
-  form one block that is merged only after its last gate, so that gates which are invariant
-  only together, like the three `CNOT`s of a `SWAP`, are not merged apart. You assert that a
-  layer given in the circuit commutes, and that the gates still to come are invariant wherever
-  the plan merges. The result is wrong without an error where they are not. That is so for a
-  symmetric gate compiled with a rotation in the middle: for a ZZ rotation written as `CNOT`,
-  `RZ`, `CNOT` the sum is merged after the first `CNOT`. It is also so when a gate of such a
-  block commutes its way past a layer of rotations on other qubits into an earlier block, which
-  splits the block. The plan shows every merge.
+  layers are found as with the check, but the sum is merged only where no piece of the circuit
+  as written is split: every run of consecutive gates other than rotations, and every layer of
+  rotations among consecutive rotations, is then applied completely or not at all. Gates that
+  are invariant only together, like the three `CNOT`s of a `SWAP`, are therefore never merged
+  apart, and where the layers cut across the pieces a merge is left out, which costs memory
+  and never accuracy. The result is exact if every piece is `G`-invariant, or if every layer
+  is, as with the check; you also assert that a layer given in the circuit commutes. If
+  neither holds the result is wrong without an error: of a ZZ rotation written as `CNOT`,
+  `RZ`, `CNOT`, for example, no piece is invariant. The plan shows every merge.
 
 # Example
 ```julia
@@ -252,32 +313,38 @@ function symmetrycircuit(G::AbstractSiteSymmetry, circuit, thetas=nothing;
     return toheisenberg(_plan(G, toheisenberg(circuit, thetas)...; order, subgroups, check))
 end
 
-# the plans of the layers of a circuit in propagation order, joined; identical layers share a plan
+# The plans of the layers of a circuit in propagation order, joined. With the check every layer is
+# verified, so the sum is merged inside and after each; without it, only where no piece is split.
 function _plan(G::AbstractSiteSymmetry, circuit, thetas; order, subgroups::Bool, check::Bool)
-    layers = _commutinglayers(freeze(circuit, thetas))
-    check || (layers = _joinotherlayers(layers))
+    circuit = freeze(circuit, thetas)
+    layers = _layerpositions(circuit)
+    whole = check ? fill((true, true), length(layers)) : _wholepieces(layers, _writtenpieces(circuit)...)
     TT = getinttype(nqubits(G))
     # identical layers share a plan, gate objects included: a frozen rotation is fixed by its Pauli
     # string and angle, so the first layer's gates serve every layer with the same strings and angles
-    plans = Dict{Tuple{Vector{TT},Vector{Float64}},Vector{Gate}}()
+    plans = Dict{Tuple{Vector{TT},Vector{Float64},Bool,Bool},Vector{Gate}}()
     plan = Gate[]
-    for gates in layers
+    for (positions, (before, after)) in zip(layers, whole)
+        gates = _layergates(circuit, positions)
+        isempty(gates) && continue          # a given layer without gates
         any(gate -> gate isa SymmetryMerge, gates) && throw(ArgumentError(
             "The circuit already holds `SymmetryMerge` gates; propagate it as it is."))
         if all(_isrotation, gates)
             pstrs, angles = _rotationdata(TT, gates)
-            append!(plan, get!(plans, (pstrs, angles)) do
+            inside = before && after        # the layer is then made of whole pieces
+            append!(plan, get!(plans, (pstrs, angles, inside, after)) do
                 check && _checkrotationlayer(G, gates, pstrs, angles)
-                if subgroups
+                if subgroups && inside
                     _rotationplan(G, gates, pstrs, angles, order)
                 else
                     # nothing is merged inside the layer, so `:auto` leaves the gates as listed
-                    _wholelayerplan(G, order === :auto ? gates : gates[_gateorder(G, gates, pstrs, order)])
+                    ordered = order === :auto ? gates : gates[_gateorder(G, gates, pstrs, order)]
+                    after ? _wholelayerplan(G, ordered) : ordered
                 end
             end)
         else
             check && _checkotherlayer(G, gates)
-            append!(plan, _wholelayerplan(G, gates))
+            append!(plan, after ? _wholelayerplan(G, gates) : gates)
         end
     end
     return plan

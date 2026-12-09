@@ -484,8 +484,15 @@ end
     @test length.(layers) == [2, 2] && all(PP._isrotation, layers[1]) && !any(PP._isrotation, layers[2])
     layers = layersof([PauliRotation(:X, 1), DepolarizingNoise(2, 0.05), PauliRotation(:Z, 2), PauliRotation(:Y, 3), DepolarizingNoise(3, 0.07)], [1.0, 2.0, 3.0])
     @test PP._angleof.(layers[1]) == [1.0, 3.0] && getfield.(layers[2], :parameter) == [0.05, 0.07] && PP._angleof.(layers[3]) == [2.0]
-    # without the check, consecutive layers of other gates form one block
-    @test length.(PP._joinotherlayers(layersof(Gate[CliffordGate(:CNOT, [1, 2]), CliffordGate(:CNOT, [2, 1]), PauliRotation(:X, 1, 0.1), CliffordGate(:H, 1), CliffordGate(:H, 2)]))) == [2, 1, 2]
+    # the pieces of a circuit as written: a run of other gates is one piece, a stretch of rotations falls into its layers,
+    # a given layer of rotations is a piece of its own, and a given layer without gates belongs to none and ends none
+    written = Gate[CliffordGate(:CNOT, [1, 2]), CliffordGate(:CNOT, [2, 1]), PauliRotation(:X, 1, 0.1), PauliRotation(:Z, 1, 0.1), PauliRotation(:X, 2, 0.1),
+        GateLayer(Gate[]), CliffordGate(:H, 1), frozen_layer, CliffordGate(:H, 2)]
+    piece, sizes = PP._writtenpieces(written)
+    @test piece == [1, 1, 2, 3, 2, 0, 4, 5, 6] && sizes == [2, 2, 1, 1, 1, 1]
+    # no piece is split before and after a layer only if the layers so far are made of whole pieces
+    @test PP._wholepieces([[1], [2], [3]], [1, 1, 2], [2, 1]) == [(true, false), (false, true), (true, true)]
+    @test PP._wholepieces([[1, 3], [2]], [1, 1, 2], [2, 1]) == [(true, false), (false, true)]
 end
 
 
@@ -553,7 +560,7 @@ end
     for heisenberg in (true, false)
         @test _sp_maxdiff(symmetrypropagate(TranslationSymmetry(3), czring, czobs; heisenberg), translationmerge(propagate(czring, czobs; heisenberg))) < 1e-12
     end
-    # with check=false, consecutive other gates are one block merged only afterwards: a SWAP as three CNOTs
+    # with check=false a run of other gates is merged only after its last gate: a SWAP as three CNOTs
     swapgates = [CliffordGate(:CNOT, [1, 2]), CliffordGate(:CNOT, [2, 1]), CliffordGate(:CNOT, [1, 2])]
     S2 = SiteSymmetry(2, [[2, 1]])
     swapobs = PauliSum(2)
@@ -562,6 +569,35 @@ end
     add!(swapobs, [:Y, :Z], [1, 2], 0.3)
     @test_throws ArgumentError symmetrypropagate(S2, swapgates, swapobs)
     @test _sp_maxdiff(symmetrypropagate(S2, swapgates, swapobs; check=false), symmetrymerge(S2, propagate(swapgates, swapobs))) < 1e-12
+    @test _sp_groups(symmetrycircuit(S2, swapgates; check=false, heisenberg=false)) == [S2] && symmetrycircuit(S2, swapgates; check=false, heisenberg=false)[end] isa SymmetryMerge
+    # The layers may cut across the runs as written: Z on qubit 1 commutes its way back to the first CNOT, although only
+    # the SWAP and the pair of Z gates are invariant. The sum is then not merged while a run is split.
+    Y12 = PermutationSymmetry(3, [[1, 2]])
+    runs = Gate[CliffordGate(:Z, 1), CliffordGate(:Z, 2), PauliRotation(:X, 3, 0.3), swapgates...]
+    runobs = PauliSum(3)
+    add!(runobs, :X, 1)
+    add!(runobs, :X, 2, 0.8)
+    add!(runobs, [:Y, :Z], [1, 3], 0.5)
+    add!(runobs, [:Z, :X], [2, 3], 0.3)
+    split = (runs, Gate[swapgates..., PauliRotation(:Z, 3, 0.4), swapgates...], Gate[swapgates..., PauliRotation(:X, 3, 0.3), CliffordGate(:H, 3)])
+    for circuit in split, heisenberg in (true, false)
+        @test_throws ArgumentError symmetrycircuit(Y12, circuit; heisenberg)
+        @test _sp_maxdiff(symmetrypropagate(Y12, circuit, runobs; check=false, heisenberg, min_abs_coeff=0.0),
+            symmetrymerge(Y12, propagate(circuit, runobs; heisenberg, min_abs_coeff=0.0))) < 1e-12
+    end
+    # a circuit that passes the check keeps its plan without it where its layers are made of whole pieces, as for gates
+    # written qubit by qubit; where a layer cuts across a run, merges are left out and the result is the same
+    byqubit = Gate[gate for q in 1:3 for gate in (CliffordGate(:H, q), PauliRotation(:X, q, 0.3))]
+    for heisenberg in (true, false)
+        @test _sp_signature(symmetrycircuit(PermutationSymmetry(3), byqubit; check=false, heisenberg)) == _sp_signature(symmetrycircuit(PermutationSymmetry(3), byqubit; heisenberg))
+    end
+    across = Gate[CliffordGate(:H, 1), PauliRotation(:Z, 3, 0.7), CliffordGate(:H, 2), CliffordGate(:X, 3)]
+    @test length(_sp_groups(symmetrycircuit(Y12, across; heisenberg=false))) == 3
+    @test length(_sp_groups(symmetrycircuit(Y12, across; heisenberg=false, check=false))) == 1
+    for check in (true, false), heisenberg in (true, false)
+        @test _sp_maxdiff(symmetrypropagate(Y12, across, runobs; check, heisenberg, min_abs_coeff=0.0),
+            symmetrymerge(Y12, propagate(across, runobs; heisenberg, min_abs_coeff=0.0))) < 1e-12
+    end
     # a given layer whose gates do not commute, whatever it asserts, is refused
     noncommuting = Gate[CliffordGate(:H, 1), PauliRotation(:X, 1), PauliRotation(:X, 2), CliffordGate(:H, 2), PauliRotation(:X, 3), CliffordGate(:H, 3)]
     @test_throws ArgumentError symmetrypropagate(TranslationSymmetry(3), [GateLayer(noncommuting; guaranteed_commutes=true)], PauliSum(3), [[0.3, 0.3, 0.3]])
