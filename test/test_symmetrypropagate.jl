@@ -220,6 +220,12 @@ end
     @test PP.grouporder.(explicitgroups) == PP.grouporder.(groups)
     @test_throws ArgumentError symmetrycircuit(T, bonds, th; order=[1, 2, 3])
     @test_throws ArgumentError symmetrycircuit(T, bonds, th; order=:unknown)
+    # without merges inside the layer the gates stay as listed, unless an order is asked for, which is checked as well
+    @test _sp_firstqubit(symmetrycircuit(T, bonds, th; heisenberg=false, subgroups=false)) == 1:nq
+    whole = symmetrycircuit(T, bonds, th; heisenberg=false, subgroups=false, order=[1, 5, 3, 7, 2, 6, 4, 8])
+    @test _sp_firstqubit(whole) == [1, 5, 3, 7, 2, 6, 4, 8] && _sp_groups(whole) == [T] && whole[end] isa SymmetryMerge
+    @test_throws ArgumentError symmetrycircuit(T, bonds, th; subgroups=false, order=[1, 2, 3])
+    @test_throws ArgumentError symmetrycircuit(T, bonds, th; subgroups=false, order=:unknown)
 
     # the symmetric group: lexicographic order whatever the listing, products of symmetric groups
     nq = 6

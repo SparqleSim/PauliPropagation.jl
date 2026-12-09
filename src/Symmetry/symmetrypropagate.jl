@@ -200,7 +200,8 @@ it reads in the order the gates are applied.
   order that makes the prefixes of a cycle invariant under that element's subgroups. For the 8
   bonds of a ring this is `1, 5, 3, 7, 2, 6, 4, 8`, with `Z_2`, `Z_4`, `Z_2` and `Z_8` surviving.
 - `subgroups=true`: merge inside rotation layers. `false` merges under `G` after every layer only,
-  the plain symmetry merging.
+  the plain symmetry merging, and keeps the gates of a layer as listed unless `order` names
+  another order.
 - `check=true`: verify that rotation layers commute and are `G`-invariant, angles included, and
   that other gates commute and are invariant as a set. `check=false` skips these tests, for gates
   whose invariance cannot be verified, and leaves the order of the gates as it is with the check.
@@ -260,7 +261,12 @@ function _plan(G::AbstractSiteSymmetry, circuit, thetas; order, subgroups::Bool,
             pstrs, angles = _rotationdata(TT, gates)
             append!(plan, get!(plans, (pstrs, angles)) do
                 check && _checkrotationlayer(G, gates, pstrs, angles)
-                subgroups ? _rotationplan(G, gates, pstrs, angles, order) : _wholelayerplan(G, gates)
+                if subgroups
+                    _rotationplan(G, gates, pstrs, angles, order)
+                else
+                    # nothing is merged inside the layer, so `:auto` leaves the gates as listed
+                    _wholelayerplan(G, order === :auto ? gates : gates[_gateorder(G, gates, pstrs, order)])
+                end
             end)
         else
             check && _checkotherlayer(G, gates)
