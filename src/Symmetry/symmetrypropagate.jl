@@ -1,34 +1,80 @@
 ### symmetrypropagate.jl
 ##
 # Propagation with subgroup merging. `symmetrycircuit` cuts the circuit into layers of mutually
-# commuting Pauli rotations and layers of other gates (`tolayers(circuit, thetas; reorder=true)`,
-# Gates/gatelayers.jl), verifies them, and joins the plans of the layers (subgroups.jl) into one
-# circuit of frozen gates and `SymmetryMerge` gates (groups.jl), which `symmetrypropagate` hands to
-# `propagate`.
+# commuting Pauli rotations and layers of other gates, verifies them, and joins the plans of the
+# layers (subgroups.jl) into one circuit of frozen gates and `SymmetryMerge` gates (groups.jl),
+# which `symmetrypropagate` hands to `propagate`.
 ##
 ###
 
 
-## The gates of a layer
+## The layers of a circuit
 
-# the gates of an entry of a layered circuit, each frozen with its parameter
-_frozengates(entry::GateLayer) = entry.gates                                     # a layer without parameters
-_frozengates(entry::FrozenGate{<:GateLayer}) = freeze(entry.gate.gates, entry.parameter)
-_frozengates(entry) = [entry]
+# a layer given in the circuit, frozen with its parameters or not, and its gates, each frozen
+_islayer(gate) = gate isa GateLayer || (gate isa FrozenGate && gate.gate isa GateLayer)
+_frozengates(layer::GateLayer) = layer.gates                                     # a layer without parameters
+_frozengates(layer::FrozenGate{<:GateLayer}) = freeze(layer.gate.gates, layer.parameter)
 
-# The gates applied between merges, as blocks of frozen gates: a rotation layer, a rotation on
-# its own, and other gates in the commuting layers `tolayers` found when they are checked. Without
-# the check, consecutive other gates form one block merged only afterwards, the structure a caller
-# asserting invariance can see.
-function _gateblocks(layered, check::Bool)
+# The layers of a frozen circuit, each a vector of gates that commute with each other and are of
+# one kind, Pauli rotations or other gates. A gate joins the earliest layer of its kind that it
+# reaches walking back over layers whose gates on its qubits all commute with it (`commutes`,
+# Gates/gatelayers.jl), so that e.g. the RX, RZ, RX of a circuit written qubit by qubit form three
+# layers over all qubits. The layers applied in order give the same operator as the circuit. A
+# layer given in the circuit stays as it is, whatever its gates, and no gate is moved past it.
+function _commutinglayers(circuit)
+    layers = Vector{Gate}[]
+    # the layers gathered since the last given layer, which a gate may still join, and for each
+    # its gates on each qubit, so that a gate is only compared with the gates it shares a qubit with
+    runs = Vector{Gate}[]
+    runs_on_qubit = Dict{Int,Vector{Gate}}[]
+    for gate in circuit
+        if _islayer(gate)
+            append!(layers, runs)
+            empty!(runs)
+            empty!(runs_on_qubit)
+            gates = _frozengates(gate)
+            isempty(gates) || push!(layers, collect(Gate, gates))
+            continue
+        end
+        run = _joinedrun(gate, runs, runs_on_qubit)
+        if run == 0
+            push!(runs, Gate[])
+            push!(runs_on_qubit, Dict{Int,Vector{Gate}}())
+            run = length(runs)
+        end
+        push!(runs[run], gate)
+        for qind in qinds(gate)
+            push!(get!(Vector{Gate}, runs_on_qubit[run], qind), gate)
+        end
+    end
+    return append!(layers, runs)
+end
+
+# The layer that `gate` joins, or 0 if it starts a new one: the earliest of its kind, a Pauli
+# rotation or not, that it reaches walking back over layers whose gates on its qubits all commute
+# with it.
+function _joinedrun(gate, runs, runs_on_qubit)
+    joined = 0
+    for run in reverse(eachindex(runs))
+        for qind in qinds(gate)
+            all(other -> commutes(gate, other), get(runs_on_qubit[run], qind, ())) || return joined
+        end
+        if _isrotation(gate) == _isrotation(first(runs[run]))
+            joined = run
+        end
+    end
+    return joined
+end
+
+# Without the check the caller asserts the invariance, and can only do so for what the circuit
+# shows: consecutive layers of gates other than rotations then form one block, merged after it.
+function _joinotherlayers(layers)
     blocks = Vector{Gate}[]
-    for entry in layered
-        gates = _frozengates(entry)
-        isempty(gates) && continue          # an empty layer given in the circuit
-        if !check && !all(_isrotation, gates) && !isempty(blocks) && !all(_isrotation, blocks[end])
+    for gates in layers
+        if !all(_isrotation, gates) && !isempty(blocks) && !all(_isrotation, blocks[end])
             append!(blocks[end], gates)
         else
-            push!(blocks, collect(Gate, gates))
+            push!(blocks, copy(gates))
         end
     end
     return blocks
@@ -73,8 +119,8 @@ function _gatekey(gate, perm)
 end
 
 # A layer of other gates is applied as given and merged afterwards, so its gates must commute, so
-# that their order does not matter, and their multiset must be G-invariant. `tolayers` gathers only
-# commuting gates; a layer given in the circuit is verified here.
+# that their order does not matter, and their multiset must be G-invariant. `_commutinglayers`
+# gathers only commuting gates; a layer given in the circuit is verified here.
 function _checkotherlayer(G::AbstractSiteSymmetry, gates)
     nq = nqubits(G)
     for gate in gates
@@ -110,10 +156,10 @@ The circuit that [`symmetrypropagate`](@ref) propagates: the gates of `circuit`,
 `thetas`, in the order they are applied, with every gate after which the Pauli sum is merged
 wrapped into a [`SymmetryMerge`](@ref) under the subgroup of `G` that merge uses.
 
-The circuit is split into layers of mutually commuting Pauli rotations and layers of other gates
-by [`tolayers`](@ref) with `reorder=true`, which gathers every gate into the earliest layer it
-commutes into, so that e.g. the gates of a circuit written qubit by qubit form `G`-invariant
-layers. Inside a layer of rotations (T gates among them, with their fixed angle) the gates are
+The circuit is split into layers of mutually commuting Pauli rotations and layers of other
+gates. Every gate goes into the earliest layer it commutes into, as decided by
+[`commutes`](@ref), so that e.g. the gates of a circuit written qubit by qubit form
+`G`-invariant layers. Inside a layer of rotations (T gates among them, with their fixed angle) the gates are
 applied in the order `order`, and after every gate
 the sum is merged under the [`stabilizer`](@ref) of the gates applied so far, the subgroup of `G`
 that maps them onto themselves, which is `G` again after the last gate. Other layers are applied
@@ -183,13 +229,14 @@ end
 
 # the plans of the layers of a circuit in propagation order, joined; identical layers share a plan
 function _plan(G::AbstractSiteSymmetry, circuit, thetas; order, subgroups::Bool, check::Bool)
-    layered = freeze(tolayers(circuit, thetas; reorder=true)...)
+    layers = _commutinglayers(freeze(circuit, thetas))
+    check || (layers = _joinotherlayers(layers))
     TT = getinttype(nqubits(G))
     # identical layers share a plan, gate objects included: a frozen rotation is fixed by its Pauli
     # string and angle, so the first layer's gates serve every layer with the same strings and angles
     plans = Dict{Tuple{Vector{TT},Vector{Float64}},Vector{Gate}}()
     plan = Gate[]
-    for gates in _gateblocks(layered, check)
+    for gates in layers
         any(gate -> gate isa SymmetryMerge, gates) && throw(ArgumentError(
             "The circuit already holds `SymmetryMerge` gates; propagate it as it is."))
         if all(_isrotation, gates)

@@ -74,7 +74,7 @@ symmetrymerge(G::AbstractSiteSymmetry, thing::Union{AbstractPauliSum,AbstractPau
 A gate that applies `gate`, a rotation or any other gate, and then merges the Pauli sum under
 `group`: one step of the plan that [`symmetrycircuit`](@ref) builds and [`symmetrypropagate`](@ref)
 propagates. `gate` takes no parameter (it is frozen with its angle, or static), so neither does
-the merge gate, and the merge gate acts on every qubit, so `tolayers` moves nothing past it.
+the merge gate, and the merge gate acts on every qubit, so no gate is moved past it.
 Coefficient truncation is applied after the merge rather than to the single strings the gate
 produced. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
 entries per merge gate and `@peakpaulis` reports the largest sum ever held.
@@ -90,7 +90,7 @@ struct SymmetryMerge{G<:AbstractSiteSymmetry,T<:Gate} <: StaticGate
     end
 end
 
-# on every qubit, so that `tolayers` moves no gate past a merge
+# on every qubit, so that no gate is moved past a merge
 PropagationBase.qinds(gate::SymmetryMerge) = 1:nqubits(gate.group)
 
 # a merge reads the whole sum, so a layer holding a merge gate may not apply it class by class

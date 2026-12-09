@@ -395,7 +395,7 @@ end
     nq = 6
     circuit = heisenbergtrottercircuit(nq, 2; topology=_sp_alltoall(nq))
     thetas = fill(0.1, countparameters(circuit))
-    layered, layered_thetas = tolayers(circuit, thetas; reorder=true)
+    layered, layered_thetas = torotationlayers(circuit, thetas)
     @test [length(layer.gates) for layer in layered] == fill(15, 6)
     # the stabilizer takes a layer with its parameters, a frozen layer, a vector of gates or a single gate
     S = PermutationSymmetry(nq)
@@ -410,6 +410,62 @@ end
     merge = SymmetryMerge(S, freeze(circuit[1], 0.1))
     @test PP.qinds(merge) == 1:nq && countparameters([merge]) == 0
     @test_throws ArgumentError SymmetryMerge(S, circuit[1])
+end
+
+
+@testset "The layers of a circuit" begin
+    # the gates of the layers, as (symbols or type, qubits) with the angle of a rotation
+    describe(gate) = PP._isrotation(gate) ? (PP._rotationof(gate).symbols, PP._rotationof(gate).qinds, PP._angleof(gate)) : string(gate)
+    layersof(circuit, thetas=nothing) = PP._commutinglayers(freeze(PB._promotecircandparams(circuit, thetas)...))
+    qubitsof(layer) = [only(PP._rotationof(gate).qinds) for gate in layer]
+
+    # a Trotter circuit written layer by layer keeps its layers; rotations and other gates stay apart
+    circuit = heisenbergtrottercircuit(5, 2; topology=_sp_alltoall(5))
+    layers = layersof(circuit, fill(0.1, countparameters(circuit)))
+    @test length(layers) == 6 && all(layer -> length(layer) == 10, layers)
+    noisy = vcat(tfitrottercircuit(5, 1; topology=staircasetopology(5; periodic=true)), [DepolarizingNoise(i, 0.01) for i in 1:5])
+    layers = layersof(noisy, fill(0.1, 10))
+    @test length.(layers) == [5, 5, 5] && all(PP._isrotation, vcat(layers[1:2]...)) && !any(PP._isrotation, layers[3])
+    @test isempty(layersof(Gate[]))
+
+    # the RX, RZ, RX applied qubit by qubit regroup into three layers over all qubits, each gate with its angle
+    hw = hardwareefficientcircuit(4, 1; topology=_sp_alltoall(4))
+    thetas = collect(1.0:18.0)
+    layers = layersof(hw, thetas)
+    @test length(layers) == 4
+    @test qubitsof.(layers[1:3]) == fill([1, 2, 3, 4], 3)
+    @test [PP._rotationof(gate).symbols for gate in layers[2]] == fill([:Z], 4)
+    @test [PP._angleof.(layer) for layer in layers[1:3]] == [[1, 4, 7, 10], [2, 5, 8, 11], [3, 6, 9, 12]]
+    @test PP._angleof.(layers[4]) == 13:18
+    # the layers applied in order are the same operator as the circuit, in both pictures
+    rng = MersenneTwister(4)
+    psum = PauliSum(4)
+    for _ in 1:8
+        add!(psum, rand(rng, [:I, :X, :Y, :Z], 4), collect(1:4), randn(rng))
+    end
+    for heisenberg in (true, false)
+        @test _sp_maxdiff(propagate(vcat(layers...), psum; heisenberg, min_abs_coeff=0.0), propagate(hw, psum, thetas; heisenberg, min_abs_coeff=0.0)) < 1e-12
+    end
+
+    # a gate is not moved past a layer given in the circuit, frozen or not, nor past a gate it does not commute with
+    given = Gate[PauliRotation(:X, 1), PauliRotationLayer(:X, 2:3), PauliRotation(:X, 4)]
+    @test describe.(vcat(layersof(given, Any[0.1, [0.2, 0.3], 0.4])...)) == [([:X], [q], angle) for (q, angle) in zip(1:4, [0.1, 0.2, 0.3, 0.4])]
+    @test length.(layersof(given, Any[0.1, [0.2, 0.3], 0.4])) == [1, 2, 1]
+    frozen_layer = freeze([PauliRotationLayer(:X, 2:3)], [[0.2, 0.3]])[1]
+    @test length.(layersof(Gate[PauliRotation(:X, 1, 0.1), frozen_layer, PauliRotation(:X, 4, 0.4)])) == [1, 2, 1]
+    # also next to other gates on other qubits, where the frozen layer is a layer of its own
+    @test length.(layersof(Gate[CliffordGate(:H, 1), frozen_layer, CliffordGate(:H, 4)])) == [1, 2, 1]
+    blocked = [PauliRotation(:X, 1, 0.1), DepolarizingNoise(2, 0.1), PauliRotation(:X, 2, 0.2), PauliRotation(:Z, 3, 0.3)]
+    layers = layersof(blocked)
+    @test length.(layers) == [2, 1, 1] && qubitsof(layers[1]) == [1, 3] && qubitsof(layers[3]) == [2]
+
+    # kinds never mix, and every gate keeps its parameter
+    layers = layersof(Gate[PauliRotation(:X, 1, 0.1), CliffordGate(:H, 2), PauliRotation(:Z, 3, 0.3), DepolarizingNoise(4, 0.1)])
+    @test length.(layers) == [2, 2] && all(PP._isrotation, layers[1]) && !any(PP._isrotation, layers[2])
+    layers = layersof([PauliRotation(:X, 1), DepolarizingNoise(2, 0.05), PauliRotation(:Z, 2), PauliRotation(:Y, 3), DepolarizingNoise(3, 0.07)], [1.0, 2.0, 3.0])
+    @test PP._angleof.(layers[1]) == [1.0, 3.0] && getfield.(layers[2], :parameter) == [0.05, 0.07] && PP._angleof.(layers[3]) == [2.0]
+    # without the check, consecutive layers of other gates form one block
+    @test length.(PP._joinotherlayers(layersof(Gate[CliffordGate(:CNOT, [1, 2]), CliffordGate(:CNOT, [2, 1]), PauliRotation(:X, 1, 0.1), CliffordGate(:H, 1), CliffordGate(:H, 2)]))) == [2, 1, 2]
 end
 
 
@@ -518,11 +574,11 @@ end
     # the plan goes through the Performance module, which gathers the runs between merges into layers
     plan = symmetrycircuit(TranslationSymmetry(nq), circ, th)
     @test _sp_maxdiff(PauliSum(PP.Performance.propagate(plan, VectorPauliSum(obs); min_abs_coeff=0.0)), translationmerge(propagate(circ, obs, th; min_abs_coeff=0.0))) < 1e-12
-    # with subgroups=false the runs between merges are whole layers, which a Dict sum gathers into GateLayers
+    # with subgroups=false the runs between merges are whole layers, which a vector sum gathers into GateLayers
     gates8 = heisenbergtrottercircuit(8, 1; topology=_sp_alltoall(8))
     obs8 = _sp_observable(8)
     whole = symmetrycircuit(PermutationSymmetry(8), gates8, fill(0.1, 84); subgroups=false)
-    gathered = PP.Performance._tolayers(whole, nothing, obs8)[1]
+    gathered = PP.Performance._torotationlayers(whole, nothing, VectorPauliSum(obs8))[1]
     @test count(entry -> entry isa GateLayer, gathered) == 3 && count(entry -> entry isa SymmetryMerge, gathered) == 3
     @test _sp_maxdiff(PP.Performance.propagate(whole, obs8; min_abs_coeff=0.0), permutationmerge(propagate(gates8, obs8, fill(0.1, 84); min_abs_coeff=0.0))) < 1e-12
     # frequency truncation wraps the coefficients as propagate does and truncates; propagate! requires them wrapped
