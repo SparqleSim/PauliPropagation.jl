@@ -232,6 +232,19 @@ end
     @test groups[1] == PermutationSymmetry(nq, [[1, 2], [3, 4, 5, 6]])
     @test_throws ArgumentError symmetrycircuit(S, gates, fill(0.2, length(gates)); order=:orbits)
 
+    # classes that do not lie next to each other are walked like neighbouring ones: two species on
+    # alternating sites get the merges of two species on the two halves of the register
+    function speciesgroups(classes)
+        speciesof(site) = findfirst(class -> site in class, classes)
+        xx = [PauliRotation([:X, :X], [p...]) for p in _sp_alltoall(6)]
+        angles = [speciesof(i) == speciesof(j) ? 0.3 : 0.17 for (i, j) in _sp_alltoall(6)]
+        return _sp_plan(PermutationSymmetry(6, classes), xx, angles)[2]
+    end
+    alternating, halves = speciesgroups([[1, 3, 5], [2, 4, 6]]), speciesgroups([[1, 2, 3], [4, 5, 6]])
+    @test PP.grouporder.(alternating) == PP.grouporder.(halves) && count(!PP.istrivial, alternating) == 15
+    @test PP._sitepositions(PermutationSymmetry(6, [[1, 3, 5], [2, 4, 6]])) == [1, 4, 2, 5, 3, 6]
+    @test PP._sitepositions(PermutationSymmetry(6, [[2, 3], [5, 6]])) == 1:6 && PP._sitepositions(PermutationSymmetry(6)) == 1:6
+
     # a plan prints its merges
     zz = [PauliRotation([:Z, :Z], [i, j]) for i in 1:4 for j in i+1:4]
     plan_given = symmetrycircuit(PermutationSymmetry(4), zz, fill(0.1, 6); order=:given)

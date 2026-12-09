@@ -172,7 +172,8 @@ it reads in the order the gates are applied.
 
 # Keyword arguments
 - `order=:auto`: the gate order inside a rotation layer: `:given` (as listed), `:lexicographic`
-  (sorted by qubit indices, then Pauli symbols), `:orbits` (orbit by orbit of `G`) or an explicit
+  (sorted by qubits, then Pauli symbols, where the sites of a class of a `PermutationSymmetry`
+  count as neighbours whatever their indices), `:orbits` (orbit by orbit of `G`) or an explicit
   permutation of the positions in the layer, which then applies to every rotation layer, all of
   which must have that length; with `heisenberg=true` the positions count from the back of the
   layer as written, since the circuit is reversed first. Reordering is allowed because the

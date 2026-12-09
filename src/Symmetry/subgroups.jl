@@ -178,9 +178,32 @@ function _gateorder(G::AbstractSiteSymmetry, frozen, pstrs, order)
     end
     order === :auto && (order = _defaultorder(G))
     order === :given && return collect(1:m)
-    order === :lexicographic && return sortperm(frozen; by=gate -> (sort(_rotationof(gate).qinds), _rotationof(gate).symbols))
+    if order === :lexicographic
+        position = _sitepositions(G)
+        return sortperm(frozen; by=gate -> (sort!([position[qind] for qind in _rotationof(gate).qinds]), _rotationof(gate).symbols))
+    end
     order === :orbits && return _orbitorder(G, pstrs)
     throw(ArgumentError("Unknown gate order $(order); use :auto, :given, :lexicographic, :orbits or a permutation."))
+end
+
+# the position of every site in the lexicographic order: its index, unless a group knows better
+_sitepositions(G::AbstractSiteSymmetry) = 1:nqubits(G)
+
+# The sites of a class are placed next to each other, the classes and the sites outside them in
+# the order of their first sites. Two species on alternating sites are then walked like two
+# species on the two halves of the register, which leaves the same products of symmetric groups;
+# walked by site index, the staircase would mix the species and leave fewer.
+function _sitepositions(G::PermutationSymmetry)
+    inclass = falses(G.nqubits)
+    for class in G.classes, site in class
+        inclass[site] = true
+    end
+    blocks = sort!(vcat(G.classes, [[site] for site in 1:G.nqubits if !inclass[site]]); by=first)
+    position = zeros(Int, G.nqubits)
+    for (k, site) in enumerate(Iterators.flatten(blocks))
+        position[site] = k
+    end
+    return position
 end
 
 _orbitorder(::PermutationSymmetry, ::Vector) = throw(ArgumentError(
