@@ -76,7 +76,8 @@ A gate that applies `gate`, a rotation or any other gate, and then merges the Pa
 propagates. `gate` takes no parameter (it is frozen with its angle, or static), so neither does
 the merge gate, and the merge gate acts on every qubit, so no gate is moved past it.
 Coefficient truncation is applied after the merge rather than to the single strings the gate
-produced. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
+produced, and a relative threshold `min_rel_coeff` is a fraction of the largest coefficient after
+the merge. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
 entries per merge gate and `@peakpaulis` reports the largest sum ever held.
 """
 struct SymmetryMerge{G<:AbstractSiteSymmetry,T<:Gate} <: StaticGate
@@ -106,7 +107,9 @@ Base.show(io::IO, gate::SymmetryMerge) = print(io, "SymmetryMerge(", gate.group,
 # Apply the gate with the coefficient criteria held back (weight and frequency truncation still
 # happen at the gate), count the strings, then merge: `mapterms!` rewrites every string to its
 # canonical form, `mergeandtruncate!` adds up the strings that became equal and drops what the
-# criteria reject. The truncation keywords and defaults are those of `buildtruncfunc`.
+# criteria reject. A relative threshold needs the largest coefficient of the merged sum, so the
+# sum is then merged first and truncated afterwards. The truncation keywords and defaults are
+# those of `buildtruncfunc`.
 function PropagationBase.applymergetruncate!(gate::SymmetryMerge, prop_cache::AbstractPauliPropagationCache;
     min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf, max_sins::Real=Inf,
     min_rel_coeff=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
@@ -115,8 +118,13 @@ function PropagationBase.applymergetruncate!(gate::SymmetryMerge, prop_cache::Ab
     applymergetruncate!(gate.gate, prop_cache; min_abs_coeff=0.0, max_weight, max_freq, max_sins, thread, kwargs...)
     PropagationBase._recordsize!(prop_cache)
     mapterms!(canonicalform(gate.group, paulitype(prop_cache)), prop_cache; thread)
-    truncfunc = buildtruncfunc(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
-    mergeandtruncate!(truncfunc, prop_cache; thread)
+    if isnothing(min_rel_coeff)
+        truncfunc = buildtruncfunc(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread)
+        mergeandtruncate!(truncfunc, prop_cache; thread)
+    else
+        merge!(prop_cache; thread)
+        truncate!(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
+    end
     return
 end
 

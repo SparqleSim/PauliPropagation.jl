@@ -585,6 +585,22 @@ end
     @test length(symmetrypropagate(PermutationSymmetry(nq), allgates, obs, fill(0.1, 45); max_freq=10)) < length(symmetrypropagate(PermutationSymmetry(nq), allgates, obs, fill(0.1, 45)))
     @test_throws ArgumentError symmetrypropagate!(PermutationSymmetry(nq), allgates, PauliString(nq, :Z, 1), fill(0.1, 45); max_freq=10)
 
+    # a relative threshold is a fraction of the largest coefficient after the merge, whatever the backend:
+    # the six X strings merge into one of weight 5.99, against which 1.5 ZZ is below 0.3
+    S6 = PermutationSymmetry(6)
+    relsum = PauliSum(6)
+    for i in 1:6
+        add!(relsum, :X, i)
+    end
+    add!(relsum, [:Z, :Z], [1, 2], 1.5)
+    zz34 = PauliRotation([:Z, :Z], [3, 4], 0.1)
+    fromdict = propagate([SymmetryMerge(S6, zz34)], relsum; min_rel_coeff=0.3)
+    fromvector = PauliSum(propagate([SymmetryMerge(S6, zz34)], VectorPauliSum(relsum); min_rel_coeff=0.3))
+    mergedfirst = symmetrymerge(S6, propagate([zz34], relsum; min_abs_coeff=0.0))
+    PB.truncate!(mergedfirst; min_rel_coeff=0.3)
+    @test length(fromdict) == length(fromvector) == length(mergedfirst) == 1
+    @test _sp_maxdiff(fromdict, mergedfirst) < 1e-12 && _sp_maxdiff(fromvector, mergedfirst) < 1e-12
+
     # a rotation in a mixed layer is recognised however it lists its qubits
     swapped = [PauliRotation([:X, :Z], [1, 2]), PauliRotation([:Z, :X], [4, 3]), CliffordGate(:H, 5), CliffordGate(:H, 6)]
     @test symmetrypropagate(SiteSymmetry(6, [[3, 4, 1, 2, 6, 5]]), [GateLayer(swapped)], PauliSum(6), [[0.7, 0.7]]) isa PauliSum
