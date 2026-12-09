@@ -527,6 +527,16 @@ end
     plan = symmetrycircuit(S, circuit, fill(0.1, countparameters(circuit)))
     @test_throws ArgumentError symmetrypropagate(S, plan, obs)
     @test_throws ArgumentError symmetrycircuit(S, [GateLayer(plan[1:3]; guaranteed_commutes=true)]; check=false)
+    # a plan is exact in the picture it was planned for only, and is refused in the other one by every entry point
+    plan_s = symmetrycircuit(S, circuit, fill(0.1, countparameters(circuit)); heisenberg=false)
+    @test_throws ArgumentError propagate(plan, obs; heisenberg=false)
+    @test_throws ArgumentError propagate(plan_s, obs)
+    @test_throws ArgumentError propagate!(plan_s, PropagationCache(VectorPauliSum(obs)))
+    @test_throws ArgumentError PP.Performance.propagate(plan_s, VectorPauliSum(obs))
+    @test_throws ArgumentError toheisenberg(plan_s)
+    @test propagate(plan, obs) isa PauliSum && propagate(plan_s, obs; heisenberg=false) isa PauliSum
+    # a merge gate made by hand has no picture and follows the circuit it is in
+    @test all(heisenberg -> propagate([SymmetryMerge(S, freeze(circuit[1], 0.1))], obs; heisenberg) isa PauliSum, (true, false))
     # a trivial group plans no merges
     @test !any(entry -> entry isa SymmetryMerge, symmetrycircuit(PermutationSymmetry(nq, Vector{Int}[]), circuit, fill(0.1, countparameters(circuit))))
     # the wrong number of qubits

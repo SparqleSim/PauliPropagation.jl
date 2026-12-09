@@ -245,7 +245,8 @@ that maps them onto themselves, which is `G` again after the last gate. Other la
 whole and merged under `G` after their last gate.
 
 Like every circuit of the library, the plan is in the written order of the picture it is built
-for and is to be propagated with the same `heisenberg`. With `heisenberg=true` (the default) the
+for and is to be propagated with the same `heisenberg`; with the other one `propagate` throws,
+since the merges would follow the wrong gates. With `heisenberg=true` (the default) the
 gates are applied from the back, so the plan of a layer reads backwards; with `heisenberg=false`
 it reads in the order the gates are applied.
 
@@ -309,8 +310,13 @@ function symmetrycircuit(G::AbstractSiteSymmetry, circuit, thetas=nothing;
     PropagationBase._checknumberofparams(circuit, thetas)
     # the plan is built in the order the gates are applied; the Heisenberg picture reverses the
     # circuit, and the plan is reversed back so that `propagate` reverses it once more
-    heisenberg || return _plan(G, circuit, thetas; order, subgroups, check)
-    return toheisenberg(_plan(G, toheisenberg(circuit, thetas)...; order, subgroups, check))
+    plan = if heisenberg
+        toheisenberg(_plan(G, toheisenberg(circuit, thetas)...; order, subgroups, check))
+    else
+        _plan(G, circuit, thetas; order, subgroups, check)
+    end
+    # every merge remembers its picture, so that propagating the plan in the other one is refused
+    return Gate[gate isa SymmetryMerge ? SymmetryMerge(gate.group, gate.gate, heisenberg) : gate for gate in plan]
 end
 
 # The plans of the layers of a circuit in propagation order, joined. With the check every layer is
