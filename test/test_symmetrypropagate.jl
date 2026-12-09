@@ -479,6 +479,13 @@ end
     @test_throws ArgumentError symmetrypropagate(S, circuit, obs, 0.1 .* (1:countparameters(circuit)))
     # a layer given in the circuit that does not commute
     @test_throws ArgumentError symmetrypropagate(S, [GateLayer(circuit; guaranteed_commutes=true)], obs, [fill(0.1, countparameters(circuit))])
+    # a misspelled keyword is refused, since the gates would ignore it; a keyword unlike any known one passes on
+    for typo in (:subgroup, :min_abs_coef, :max_wieght, :threads, :Check)
+        @test_throws ArgumentError symmetrypropagate(S, circuit, obs, fill(0.1, countparameters(circuit)); typo => 1)
+        @test_throws ArgumentError symmetrypropagate!(S, circuit, deepcopy(obs), fill(0.1, countparameters(circuit)); typo => 1)
+    end
+    @test PP._checkkeywords((; min_abs_coeff=0.0, thread=false, fused=true, strength=2)) === nothing
+    @test PP._editdistance("subgroup", "subgroups") == 1 && PP._editdistance("max_wieght", "max_weight") == 2 && PP._editdistance("", "abc") == 3
     # an explicit order of the wrong length
     @test_throws ArgumentError symmetrypropagate(S, circuit, obs, fill(0.1, countparameters(circuit)); order=[1, 2, 3])
     # a plan is a circuit of its own, not an input for another plan, also inside a layer
