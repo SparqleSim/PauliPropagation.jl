@@ -88,8 +88,8 @@ end
 function _checkrotationlayer(G::AbstractSiteSymmetry, gates, pstrs, angles)
     for ii in eachindex(pstrs), jj in ii+1:lastindex(pstrs)
         commutes(pstrs[ii], pstrs[jj]) || throw(ArgumentError(
-            "The gates $(gates[ii]) and $(gates[jj]) of a layer given in the circuit do not commute. " *
-            "Build the layer with `PauliRotationLayer`, which checks, or pass `check=false`."))
+            "The gates $(gates[ii]) and $(gates[jj]) of a layer given in the circuit do not commute, so they " *
+            "do not form a layer. Build layers with `PauliRotationLayer`, which checks."))
     end
     A = _angles(pstrs, angles)
     perm = _breakinggenerator(G, A)
@@ -171,7 +171,7 @@ end
     symmetrycircuit(G::AbstractSiteSymmetry, circuit, thetas=nothing; heisenberg=true, order=:auto, subgroups=true, check=true)
 
 The circuit that [`symmetrypropagate`](@ref) propagates: the gates of `circuit`, frozen with
-`thetas`, in the order they are applied, with every gate after which the Pauli sum is merged
+`thetas` and reordered inside their layers, with every gate after which the Pauli sum is merged
 wrapped into a [`SymmetryMerge`](@ref) under the subgroup of `G` that merge uses.
 
 The circuit is split into layers of mutually commuting Pauli rotations and layers of other
@@ -179,7 +179,7 @@ gates. Every gate goes into the earliest layer it commutes into, as decided by
 [`commutes`](@ref), so that e.g. the gates of a circuit written qubit by qubit form
 `G`-invariant layers. Inside a layer of rotations (T gates among them, with their fixed angle) the gates are
 applied in the order `order`, and after every gate
-the sum is merged under the [`stabilizer`](@ref) of the gates applied so far, the subgroup of `G`
+the sum is merged under the [`stabilizer`](@ref) of the gates applied so far, a subgroup of `G`
 that maps them onto themselves, which is `G` again after the last gate. Other layers are applied
 whole and merged under `G` after their last gate.
 
@@ -201,20 +201,24 @@ it reads in the order the gates are applied.
   and `:orbits` otherwise: the gates of one `G`-orbit are applied together, so that `G` survives
   whenever an orbit is complete, walking each orbit along the cycles of one group element in the
   order that makes the prefixes of a cycle invariant under that element's subgroups. For the 8
-  bonds of a ring this is `1, 5, 3, 7, 2, 6, 4, 8`, with `Z_2`, `Z_4`, `Z_2` and `Z_8` surviving.
+  bonds of a ring, listed in order and with `heisenberg=false`, this is `1, 5, 3, 7, 2, 6, 4, 8`,
+  with `Z_2`, `Z_4`, `Z_2` and `Z_8` surviving. With `heisenberg=true` the walk starts at the
+  last bond and the same groups survive.
 - `subgroups=true`: merge inside rotation layers. `false` merges under `G` after every layer only,
   the plain symmetry merging, and keeps the gates of a layer as listed unless `order` names
   another order.
-- `check=true`: verify that rotation layers commute and are `G`-invariant, angles included, and
-  that other gates commute and are invariant as a set. `check=false` skips these tests, for gates
-  whose invariance cannot be verified, and leaves the order of the gates as it is with the check.
-  You then assert that every layer of rotations is `G`-invariant, that a layer given in the
-  circuit commutes, and that every run of consecutive gates other than rotations is `G`-invariant
-  as a whole: such a run forms one block that is merged only after its last gate, since the
-  layers found inside it do not show in the circuit. A `SWAP` written as three `CNOT`s is such a
-  run. A symmetric gate compiled with a rotation in the middle is not: for a ZZ rotation written
-  as `CNOT`, `RZ`, `CNOT` the sum is merged after the first `CNOT`, where the rest of the circuit
-  is not invariant, and the result is wrong without an error.
+- `check=true`: verify that rotation layers commute and are `G`-invariant, angles included
+  (two angles count as equal within `1e-10`), and that other gates commute and are invariant as
+  a set. `check=false` skips these tests, for gates whose invariance cannot be verified. The
+  layers are found as with the check, and consecutive layers of gates other than rotations then
+  form one block that is merged only after its last gate, so that gates which are invariant
+  only together, like the three `CNOT`s of a `SWAP`, are not merged apart. You assert that a
+  layer given in the circuit commutes, and that the gates still to come are invariant wherever
+  the plan merges. The result is wrong without an error where they are not. That is so for a
+  symmetric gate compiled with a rotation in the middle: for a ZZ rotation written as `CNOT`,
+  `RZ`, `CNOT` the sum is merged after the first `CNOT`. It is also so when a gate of such a
+  block commutes its way past a layer of rotations on other qubits into an earlier block, which
+  splits the block. The plan shows every merge.
 
 # Example
 ```julia
@@ -325,7 +329,8 @@ circuit allows: `propagate` of the [`symmetrycircuit`](@ref) of `G` and `circuit
 
 Without truncation the result is the merge under `G` of what `propagate` returns, provided every
 layer and the state the propagated sum is finally contracted with are `G`-invariant; `check=true`
-verifies the layers. As with any symmetry merge, the returned sum is to be contracted with
+verifies the layers. The sum is merged after gates only, so a circuit without gates returns it
+as it is. As with any symmetry merge, the returned sum is to be contracted with
 `G`-invariant states only.
 
 The keywords `order`, `subgroups` and `check` are those of `symmetrycircuit`, `heisenberg` is as
@@ -349,15 +354,17 @@ overlapwithplus(merged) ≈ overlapwithplus(propagate(circuit, psum, thetas))
 ```
 
 # Extended help
-- With truncation the result differs from `propagate`, as for any reordering of the gates;
-  coefficients are truncated after each merge rather than before.
+- With truncation the result differs from `propagate`, as for any reordering of the gates. At a
+  gate that is followed by a merge the coefficients are truncated after the merge; the other
+  gates truncate as in `propagate`.
 - `@countpaulis` holds two entries per merge, the sizes before and after it, so `@peakpaulis` is
   the size just before a merge where that is the largest.
-- `max_freq` and `max_sins` wrap the coefficients as `propagate` does; `symmetrypropagate!`
-  requires them wrapped, as `propagate!` does.
+- `max_freq` and `max_sins` wrap the coefficients as `propagate` does. `symmetrypropagate!`
+  does not wrap them, like `propagate!`: on a sum with plain coefficients the two keywords do
+  nothing, so wrap the coefficients first with `wrapcoefficients`.
 - As with `propagate`, use a `VectorPauliSum` (or a cache built on one) for large simulations.
-  `Performance.propagate(symmetrycircuit(G, circuit, thetas), psum)` applies the runs of gates
-  between merges as layers where that pays, e.g. whole layers with `subgroups=false`.
+  `Performance.propagate(symmetrycircuit(G, circuit, thetas), psum)` applies the runs of Pauli
+  rotations between merges as layers where that pays, e.g. the layers of `subgroups=false`.
 """
 function symmetrypropagate!(G::AbstractSiteSymmetry, circuit, thing, thetas=nothing;
     heisenberg::Bool=true, order=:auto, subgroups::Bool=true, check::Bool=true, kwargs...)
