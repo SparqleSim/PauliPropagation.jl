@@ -306,15 +306,22 @@ function _checkkeywords(kwargs)
     return nothing
 end
 
-# the number of characters to insert, delete or replace to turn one word into the other
+# the number of edits that turn one word into the other: a character inserted, deleted or
+# replaced, or two neighbouring characters swapped
 function _editdistance(a::AbstractString, b::AbstractString)
     a, b = collect(a), collect(b)
-    row = collect(0:length(b))      # the distances between a prefix of `a` and every prefix of `b`
+    # the distances between a prefix of `a` and every prefix of `b`, for the last two prefixes of `a`
+    before, row = Int[], collect(0:length(b))
     for i in eachindex(a)
-        diagonal, row[1] = row[1], i
+        next = similar(row)
+        next[1] = i
         for j in eachindex(b)
-            diagonal, row[j+1] = row[j+1], min(row[j+1] + 1, row[j] + 1, diagonal + (a[i] != b[j]))
+            next[j+1] = min(row[j+1] + 1, next[j] + 1, row[j] + (a[i] != b[j]))
+            if i > 1 && j > 1 && a[i] == b[j-1] && a[i-1] == b[j]
+                next[j+1] = min(next[j+1], before[j-1] + 1)
+            end
         end
+        before, row = row, next
     end
     return row[end]
 end
@@ -335,8 +342,9 @@ as it is. As with any symmetry merge, the returned sum is to be contracted with
 
 The keywords `order`, `subgroups` and `check` are those of `symmetrycircuit`, `heisenberg` is as
 in `propagate`, and all others, e.g. `min_abs_coeff` or `thread`, are passed on to the gates. A
-keyword that differs from one of these by a letter or two, e.g. `subgroup`, is refused as
-misspelled, since the gates would ignore it.
+keyword that is nearly one of these, e.g. `subgroup` or `chekc`, is refused as misspelled, since
+the gates would ignore it: one edit away (a letter added, dropped or replaced, or two
+neighbours swapped), or two edits for the names of eight or more letters.
 
 # Example
 ```julia
