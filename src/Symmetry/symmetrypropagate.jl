@@ -186,11 +186,15 @@ it reads in the order the gates are applied.
 - `subgroups=true`: merge inside rotation layers. `false` merges under `G` after every layer only,
   the plain symmetry merging.
 - `check=true`: verify that rotation layers commute and are `G`-invariant, angles included, and
-  that other gates commute and are invariant as a set. With `check=false`, `order=:auto` means
-  `:given`, since reordering relies on the commutation check, and consecutive gates other than
-  rotations form one block merged only afterwards, since the caller cannot see the layers found
-  among them. Gates whose invariance cannot be verified, e.g. a `SWAP` written as three `CNOT`s,
-  need `check=false`.
+  that other gates commute and are invariant as a set. `check=false` skips these tests, for gates
+  whose invariance cannot be verified, and leaves the order of the gates as it is with the check.
+  You then assert that every layer of rotations is `G`-invariant, that a layer given in the
+  circuit commutes, and that every run of consecutive gates other than rotations is `G`-invariant
+  as a whole: such a run forms one block that is merged only after its last gate, since the
+  layers found inside it do not show in the circuit. A `SWAP` written as three `CNOT`s is such a
+  run. A symmetric gate compiled with a rotation in the middle is not: for a ZZ rotation written
+  as `CNOT`, `RZ`, `CNOT` the sum is merged after the first `CNOT`, where the rest of the circuit
+  is not invariant, and the result is wrong without an error.
 
 # Example
 ```julia
@@ -218,9 +222,6 @@ function symmetrycircuit(G::AbstractSiteSymmetry, circuit, thetas=nothing;
 
     circuit, thetas = PropagationBase._promotecircandparams(circuit, thetas)
     PropagationBase._checknumberofparams(circuit, thetas)
-    if !check && order === :auto
-        order = :given      # reordering relies on the commutation check
-    end
     # the plan is built in the order the gates are applied; the Heisenberg picture reverses the
     # circuit, and the plan is reversed back so that `propagate` reverses it once more
     heisenberg || return _plan(G, circuit, thetas; order, subgroups, check)

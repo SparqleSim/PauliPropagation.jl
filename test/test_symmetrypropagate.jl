@@ -301,8 +301,8 @@ end
 
     # an arbitrary gate order: the swap-based stabilizer is then only a subgroup of the true one, still exact
     @test _sp_maxdiff(symmetrypropagate(S, circuit, obs, thetas; order=randperm(MersenneTwister(3), 15), min_abs_coeff=0.0), reference) < 1e-12
-    # with check=false the gates are applied as given
-    @test _sp_signature(symmetrycircuit(S, circuit, thetas; order=:given)) == _sp_signature(symmetrycircuit(S, circuit, thetas; check=false))
+    # check=false only skips the tests: the plan of a valid circuit stays the same
+    @test _sp_signature(symmetrycircuit(S, circuit, thetas; check=false)) == _sp_signature(plan)
 
     # same through the other entry points and backends
     @test _sp_maxdiff(PauliSum(symmetrypropagate(S, circuit, VectorPauliSum(obs), thetas; min_abs_coeff=0.0)), reference) < 1e-12
@@ -366,6 +366,7 @@ end
     merged = symmetrypropagate(T, circ, obs, th; min_abs_coeff=0.0)
     @test _sp_maxdiff(merged, reference) < 1e-12
     @test Set(PP.grouporder.(_sp_groups(symmetrycircuit(T, circ, th)))) == Set([2, 4, 8])
+    @test PP.grouporder.(_sp_groups(symmetrycircuit(T, circ, th; check=false))) == PP.grouporder.(_sp_groups(symmetrycircuit(T, circ, th)))   # also without the check
     @test _sp_maxdiff(symmetrypropagate(T, circ, obs, th; min_abs_coeff=0.0, order=[1, 5, 3, 7, 2, 6, 4, 8]), reference) < 1e-12
 
     # a 2d grid under translations, and reflections of an open chain
@@ -492,7 +493,7 @@ end
     noise = [DepolarizingNoise(i, i == 3 ? 0.05 : 0.02) for i in 1:nq]
     @test_throws ArgumentError symmetrypropagate(S, noise, obs)
     @test symmetrypropagate(S, noise, obs; check=false) isa PauliSum
-    # check=false skips the tests and applies the gates as given
+    # check=false skips the tests
     @test symmetrypropagate(S, circuit, obs, 0.1 .* (1:countparameters(circuit)); check=false) isa PauliSum
     # other gates are checked as a set of whole gates that commute
     cliffords = [CliffordGate(:H, i) for i in 1:nq]
