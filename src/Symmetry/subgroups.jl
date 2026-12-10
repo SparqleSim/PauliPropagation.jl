@@ -147,16 +147,17 @@ end
 
 # The gates of a layer of commuting rotations, frozen, in the order they are applied, each
 # wrapped into a `SymmetryMerge` under the stabilizer of the gates applied so far unless that is
-# the trivial group. After the last gate the stabilizer is G again. `pstrs` and `angles` are the
+# the trivial group. The complete layer has a safe merge under G. `pstrs` and `angles` are the
 # `_rotationdata` of `frozen`.
 function _rotationplan(G::AbstractSiteSymmetry, frozen, pstrs::Vector{TT}, angles, order) where {TT}
     sequence = _gateorder(G, frozen, pstrs, order)
     A = Dict{TT,Float64}()
     plan = Gate[]
-    for k in sequence
+    for k in @view sequence[1:end-1]
         A[pstrs[k]] = get(A, pstrs[k], 0.0) + angles[k]
         push!(plan, _mergestep(_stabilizer(G, A), frozen[k]))
     end
+    push!(plan, _mergestep(G, frozen[last(sequence)]))
     return plan
 end
 

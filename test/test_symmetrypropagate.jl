@@ -2,6 +2,9 @@
 using Test
 using Random: MersenneTwister, randperm
 
+struct _SPMergeOnConversion <: StaticGate end
+PP._toheisenberg(::_SPMergeOnConversion) = SymmetryMerge(PermutationSymmetry(2), CliffordGate(:SWAP, [1, 2]))
+
 # all elements of a group, also for a PermutationSymmetry (which does not list them itself)
 _sp_elements(G) = G isa PermutationSymmetry ? PP._closure(nqubits(G), PP.generators(G); maxorder=10^6) : PP.elements(G)
 
@@ -433,6 +436,24 @@ end
 end
 
 
+@testset "Copying and displaying a merge gate" begin
+    G = PermutationSymmetry(2)
+    swap = CliffordGate(:SWAP, [1, 2])
+    obs = PauliString(2, :Z, 2)
+    manual = SymmetryMerge(G, swap)
+    @test !occursin("heisenberg=", repr(manual))
+    @test_throws ArgumentError SymmetryMerge(G, swap; converted=true)
+    for heisenberg in (true, false)
+        planned = only(symmetrycircuit(G, [swap]; heisenberg))
+        converted = heisenberg ? toheisenberg(planned) : toschrodinger(planned)
+        @test occursin("heisenberg=$heisenberg, converted=false", repr(planned))
+        @test occursin("heisenberg=$heisenberg, converted=true", repr(converted))
+        @test propagate(copy(planned), obs; heisenberg) == propagate(planned, obs; heisenberg)
+        @test_throws ArgumentError propagate(copy(planned), obs; heisenberg=!heisenberg)
+        @test_throws ArgumentError propagate(copy(converted), obs; heisenberg)
+    end
+end
+
 @testset "The layers of a circuit" begin
     # the gates of the layers, as (symbols or type, qubits) with the angle of a rotation
     describe(gate) = PP._isrotation(gate) ? (PP._rotationof(gate).symbols, PP._rotationof(gate).qinds, PP._angleof(gate)) : string(gate)
@@ -496,6 +517,51 @@ end
 end
 
 
+@testset "Unchecked propagation through supplied layers and T gates" begin
+    mirror = ReflectionSymmetry(3)
+    obs = PauliSum(3)
+    add!(obs, [:X, :Y], [2, 3])
+    add!(obs, :Z, 1, 0.37)
+
+    field = [PauliRotation(:X, q, 0.4) for q in (1, 3)]
+    layer = GateLayer([PauliRotation(:Z, q) for q in (3, 1, 2)])
+    angles = [0.12, 0.12, -0.3]
+    tfield = Gate[PauliRotation(:Z, 3, π/8), TGate(1), PauliRotation(:Z, 3, π/8)]
+    for heisenberg in (true, false)
+        raw = propagate(Gate[field..., layer.gates...], obs, angles; heisenberg, min_abs_coeff=0.0)
+        merged = symmetrypropagate(mirror, Gate[field..., layer], obs, [angles]; heisenberg, check=false, min_abs_coeff=0.0)
+        @test _sp_maxdiff(merged, symmetrymerge(mirror, raw)) < 1e-12
+
+        # The T on site 1 completes the same rotation as the two π/8 gates on site 3.
+        circuit = Gate[field..., tfield...]
+        plan = symmetrycircuit(mirror, circuit; heisenberg, check=false)
+        applied = heisenberg ? reverse(plan) : plan
+        @test findall(g -> g isa SymmetryMerge, applied) == (heisenberg ? [3, 5] : [2, 5])
+        raw = propagate(circuit, obs; heisenberg, min_abs_coeff=0.0)
+        merged = symmetrypropagate(mirror, circuit, obs; heisenberg, check=false, min_abs_coeff=0.0)
+        @test _sp_maxdiff(merged, symmetrymerge(mirror, raw)) < 1e-12
+
+        # Both complete fields permit a full merge. Splitting a single field permits one only at its end.
+        whole = Gate[field..., GateLayer(Gate[]), field...]
+        split = Gate[field[1], GateLayer(Gate[]), field[2]]
+        split_last_field = Gate[field..., GateLayer(Gate[]), field[1], GateLayer(Gate[]), field[2]]
+        # The two angles round to the same Float64. Only the combined field is mirror-invariant.
+        a = big"0.25"
+        b = nextfloat(a)
+        unequal = Gate[PauliRotation(:Z, 1, a), PauliRotation(:Z, 3, b), GateLayer(Gate[]),
+            PauliRotation(:Z, 1, b), PauliRotation(:Z, 3, a)]
+        for (with_empty, safe_steps) in ((whole, [2, 4]), (split, [2]), (split_last_field, [2, 4]), (unequal, [4]))
+            plan = symmetrycircuit(mirror, with_empty; heisenberg, check=false)
+            applied = heisenberg ? reverse(plan) : plan
+            @test [(i, g.group) for (i, g) in enumerate(applied) if g isa SymmetryMerge] == [(i, mirror) for i in safe_steps]
+            raw = propagate(with_empty, obs; heisenberg, min_abs_coeff=0.0)
+            merged = symmetrypropagate(mirror, with_empty, obs; heisenberg, check=false, min_abs_coeff=0.0)
+            @test _sp_maxdiff(merged, symmetrymerge(mirror, raw)) < 1e-12
+        end
+    end
+end
+
+
 @testset "symmetrypropagate checks its input" begin
     nq = 6
     circuit = heisenbergtrottercircuit(nq, 1; topology=_sp_alltoall(nq))
@@ -527,6 +593,15 @@ end
     plan = symmetrycircuit(S, circuit, fill(0.1, countparameters(circuit)))
     @test_throws ArgumentError symmetrypropagate(S, plan, obs)
     @test_throws ArgumentError symmetrycircuit(S, [GateLayer(plan[1:3]; guaranteed_commutes=true)]; check=false)
+    @test_throws "already holds `SymmetryMerge`" symmetrycircuit(PermutationSymmetry(2), _SPMergeOnConversion())
+    # A prior asymmetric gate must not mask a merge inside nested or frozen layers.
+    mergegate = SymmetryMerge(S, CliffordGate(:Z, 1))
+    simple = GateLayer([GateLayer([mergegate])])
+    mixed = GateLayer(Gate[PauliRotation(:Z, 2), mergegate]; guaranteed_commutes=true)
+    frozen = GateLayer([freeze(mixed, [0.3])])
+    for nested in (simple, frozen), check in (true, false), heisenberg in (true, false)
+        @test_throws "already holds `SymmetryMerge`" symmetrycircuit(S, Gate[PauliRotation(:X, 1, 0.2), nested]; check, heisenberg)
+    end
     # a plan is exact in the picture it was planned for only, and is refused in the other one by every entry point
     plan_s = symmetrycircuit(S, circuit, fill(0.1, countparameters(circuit)); heisenberg=false)
     @test_throws ArgumentError propagate(plan, obs; heisenberg=false)
@@ -611,6 +686,21 @@ end
         @test _sp_maxdiff(symmetrypropagate(Y12, across, runobs; check, heisenberg, min_abs_coeff=0.0),
             symmetrymerge(Y12, propagate(across, runobs; heisenberg, min_abs_coeff=0.0))) < 1e-12
     end
+    # Each written piece is reflection-invariant: the inverse rotations on site 3 cancel.
+    # Regrouping after reversal puts the second edge field in a different piece from the first.
+    mirror = SiteSymmetry(3, [[3, 2, 1]])
+    rotations = [PauliRotation(:Z, 1, 0.3), PauliRotation(:Z, 3, 0.3), PauliRotation(:X, 2, 0.1),
+        PauliRotation(:Y, 2, 0.2), PauliRotation(:X, 3, 0.5), PauliRotation(:X, 3, -0.5)]
+    edge = PauliString(3, :X, 3)
+    for heisenberg in (true, false), subgroups in (true, false)
+        reference = symmetrymerge(mirror, propagate(rotations, edge; heisenberg, min_abs_coeff=0.0))
+        merged = symmetrypropagate(mirror, rotations, edge; heisenberg, subgroups, check=false, min_abs_coeff=0.0)
+        @test _sp_maxdiff(merged, reference) < 1e-12
+    end
+    # A complete identity piece must still canonicalize the output under the full group.
+    identity_piece = [PauliRotation(:X, 1, 0.5), PauliRotation(:X, 1, -0.5)]
+    z2 = PauliString(2, :Z, 2)
+    @test symmetrypropagate(S2, identity_piece, z2; heisenberg=false, check=false) == symmetrymerge(S2, PauliSum(z2))
     # a given layer whose gates do not commute, whatever it asserts, is refused
     noncommuting = Gate[CliffordGate(:H, 1), PauliRotation(:X, 1), PauliRotation(:X, 2), CliffordGate(:H, 2), PauliRotation(:X, 3), CliffordGate(:H, 3)]
     @test_throws ArgumentError symmetrypropagate(TranslationSymmetry(3), [GateLayer(noncommuting; guaranteed_commutes=true)], PauliSum(3), [[0.3, 0.3, 0.3]])

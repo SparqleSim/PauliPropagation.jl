@@ -15,6 +15,16 @@ _islayer(gate) = gate isa GateLayer || (gate isa FrozenGate && gate.gate isa Gat
 _frozengates(layer::GateLayer) = layer.gates                                     # a layer without parameters
 _frozengates(layer::FrozenGate{<:GateLayer}) = freeze(layer.gate.gates, layer.parameter)
 
+_containsmerge(gate) = gate isa SymmetryMerge
+_containsmerge(layer::GateLayer) = any(_containsmerge, layer.gates)
+_containsmerge(frozen::FrozenGate) = _containsmerge(frozen.gate)
+
+function _rejectmerges(circuit)
+    any(_containsmerge, circuit) && throw(ArgumentError(
+        "The circuit already holds `SymmetryMerge` gates; propagate it as it is."))
+    return
+end
+
 # The layers of a frozen circuit, each as the positions of its entries: gates that commute with
 # each other and are of one kind, Pauli rotations or other gates. A gate joins the earliest layer
 # of its kind that it reaches walking back over layers whose gates on its qubits all commute with
@@ -83,12 +93,12 @@ _commutinglayers(circuit) = filter!(!isempty, [_layergates(circuit, positions) f
 # the check, which may take gates from several pieces. So the sum is merged only where every
 # piece is applied completely or not at all: the gates still to come are then whole pieces, and
 # the merge is exact if the pieces are invariant, and also if the layers are, as with the check.
-# Where a piece is split the merge is left out, which costs memory and never accuracy.
+# Skipping a merge preserves the untruncated result but may change later coefficient truncation.
 
 # The piece of every position of a frozen circuit (0 for none) and the number of positions of
 # every piece. A layer given in the circuit is a piece of its own if it holds only rotations and
-# counts as other gates if not; one without gates belongs to no piece and ends none.
-function _writtenpieces(circuit)
+# counts as other gates if not. An empty layer belongs to no piece.
+function _writtenpieces(circuit, G=nothing)
     piece = zeros(Int, length(circuit))
     sizes = Int[]
     stretch = Int[]         # the positions of the consecutive entries of one kind gathered so far
@@ -96,29 +106,76 @@ function _writtenpieces(circuit)
         gates = _islayer(entry) ? _frozengates(entry) : nothing
         gates !== nothing && isempty(gates) && continue
         if gates !== nothing && all(_isrotation, gates)
-            _closestretch!(piece, sizes, stretch, circuit)
+            _closestretch!(piece, sizes, stretch, circuit, G)
             push!(sizes, 1)
             piece[position] = length(sizes)
             continue
         end
         if !isempty(stretch) && _isrotation(entry) != _isrotation(circuit[first(stretch)])
-            _closestretch!(piece, sizes, stretch, circuit)
+            _closestretch!(piece, sizes, stretch, circuit, G)
         end
         push!(stretch, position)
     end
-    _closestretch!(piece, sizes, stretch, circuit)
+    _closestretch!(piece, sizes, stretch, circuit, G)
     return piece, sizes
 end
 
 # the pieces of a stretch: the layers of a stretch of rotations, or all of a stretch of other gates
-function _closestretch!(piece, sizes, stretch, circuit)
+function _closestretch!(piece, sizes, stretch, circuit, G)
     isempty(stretch) && return
-    parts = _isrotation(circuit[first(stretch)]) ? _layerpositions(circuit[stretch]) : [collect(eachindex(stretch))]
+    rotations = _isrotation(circuit[first(stretch)])
+    parts = rotations ? _layerpositions(circuit[stretch]) : [collect(eachindex(stretch))]
+    # The only omitted entries inside a stretch are empty layers. They stop reordering, but
+    # the caller may be relying on the rotations on either side being invariant only together.
+    if rotations && G !== nothing && last(stretch) - first(stretch) + 1 > length(stretch)
+        sections = cumsum([1; diff(stretch) .> 1])
+        parts = [fragment for part in parts for fragment in _splitrotationpiece(G, circuit, stretch, part, sections)]
+    end
     for part in parts
         push!(sizes, length(part))
         piece[stretch[part]] .= length(sizes)
     end
     empty!(stretch)
+    return
+end
+
+# The whole piece is invariant by the caller's assumption. Since its rotations commute and are
+# invertible, proving either side of an empty layer invariant proves the other side invariant too.
+function _splitrotationpiece(G, circuit, stretch, part, sections)
+    sections[first(part)] == sections[last(part)] && return [part]
+    prefix = diff(sections[part]) .!= 0
+    suffix = copy(prefix)
+    gates = circuit[stretch[part]]
+    TT = getinttype(nqubits(G))
+    keys = [(_paulistringof(TT, _rotationof(gate)), _angleof(gate)) for gate in gates]
+    for perm in generators(G)
+        shifts = _shiftsof(perm)
+        images = [(_permutesites(pstr, shifts), angle) for (pstr, angle) in keys]
+        _invariantprefixes!(prefix, keys, images)
+        _invariantprefixes!(view(suffix, length(suffix):-1:1),
+            view(keys, length(keys):-1:1), view(images, length(images):-1:1))
+    end
+    cuts = findall(prefix .| suffix)
+    return [part[lo+1:hi] for (lo, hi) in zip([0; cuts], [cuts; length(part)])]
+end
+
+# Check every candidate prefix in one pass. The balance is the difference of the two multisets,
+# keyed by the original frozen angles and strings. An empty balance certifies exact invariance.
+function _invariantprefixes!(cuts, keys, images)
+    balance = Dict{eltype(keys),Int}()
+    for i in eachindex(cuts)
+        if !isequal(keys[i], images[i])
+            for (key, delta) in ((keys[i], 1), (images[i], -1))
+                count = get(balance, key, 0) + delta
+                if count == 0
+                    delete!(balance, key)
+                else
+                    balance[key] = count
+                end
+            end
+        end
+        cuts[i] &= isempty(balance)
+    end
     return
 end
 
@@ -275,12 +332,16 @@ it reads in the order the gates are applied.
   a set. `check=false` skips these tests, for gates whose invariance cannot be verified. The
   layers are found as with the check, but the sum is merged only where the circuit as written
   allows it. Its pieces are the runs of consecutive gates other than rotations and the layers
-  of rotations found among consecutive rotations. A merge after a layer needs every piece to
+  of rotations found among consecutive rotations. An empty supplied layer stops reordering.
+  A commuting rotation piece spanning it may be split when the rotations on either side
+  form a symmetry-invariant multiset, including their exact angles and multiplicities.
+  A merge after a layer needs every piece to
   be applied completely or not at all, and the merges inside a layer of rotations need that
   layer to be made of whole pieces. Gates that are invariant only together, like the three
   `CNOT`s of a `SWAP`, are therefore never merged apart, and where the layers cut across the
-  pieces a merge is left out, which costs memory and never accuracy. The result is exact if
-  every piece is `G`-invariant, or if every layer is, as with the check; you also assert that
+  pieces a merge is left out. This can increase memory use and change which coefficients survive
+  truncation. Without truncation the result is exact if
+  every piece is `G`-invariant, or if every layer is, as with the check. You also assert that
   a layer given in the circuit commutes. If neither holds the result is wrong without an
   error: of a ZZ rotation written as `CNOT`, `RZ`, `CNOT`, for example, no piece is invariant.
   The plan shows every merge.
@@ -303,31 +364,35 @@ plan = symmetrycircuit(TranslationSymmetry(nq), bonds, fill(0.1, nq); heisenberg
   circuit: they are kept as they are, and no gate is moved past them. A given layer mixing
   rotations with other gates is applied whole and checked as a set of whole gates.
 - The plan is frozen: it takes no parameters, since the merges depend on the angles.
-- A circuit that already holds `SymmetryMerge` gates, also inside a `GateLayer`, is refused;
+- A circuit that already holds `SymmetryMerge` gates, including inside nested layers, is refused;
   propagate it as it is.
 """
 function symmetrycircuit(G::AbstractSiteSymmetry, circuit, thetas=nothing;
     heisenberg::Bool=true, order=:auto, subgroups::Bool=true, check::Bool=true)
 
     circuit, thetas = PropagationBase._promotecircandparams(circuit, thetas)
+    _rejectmerges(circuit)
     PropagationBase._checknumberofparams(circuit, thetas)
-    # the plan is built in the order the gates are applied; the Heisenberg picture reverses the
-    # circuit, and the plan is reversed back so that `propagate` reverses it once more
-    plan = if heisenberg
-        toheisenberg(_plan(G, toheisenberg(circuit, thetas)...; order, subgroups, check))
-    else
-        _plan(G, circuit, thetas; order, subgroups, check)
+    frozen = freeze(circuit, thetas)
+    pieces = check ? nothing : _writtenpieces(frozen, G)
+    if heisenberg
+        frozen = toheisenberg(frozen)
+        _rejectmerges(frozen)   # a custom gate can convert to a merge or a layer containing one
+        # Piece membership belongs to the written circuit. Carry the IDs with their gates.
+        isnothing(pieces) || reverse!(first(pieces))
     end
+    plan = _plan(G, frozen, pieces; order, subgroups)
+    heisenberg && (plan = toheisenberg(plan))
     # every merge remembers its picture, so that propagating the plan in the other one is refused
     return Gate[gate isa SymmetryMerge ? SymmetryMerge(gate.group, gate.gate, heisenberg) : gate for gate in plan]
 end
 
 # The plans of the layers of a circuit in propagation order, joined. With the check every layer is
 # verified, so the sum is merged inside and after each; without it, only where no piece is split.
-function _plan(G::AbstractSiteSymmetry, circuit, thetas; order, subgroups::Bool, check::Bool)
-    circuit = freeze(circuit, thetas)
+function _plan(G::AbstractSiteSymmetry, circuit, pieces; order, subgroups::Bool)
+    check = isnothing(pieces)
     layers = _layerpositions(circuit)
-    whole = check ? fill((true, true), length(layers)) : _wholepieces(layers, _writtenpieces(circuit)...)
+    whole = check ? fill((true, true), length(layers)) : _wholepieces(layers, pieces...)
     TT = getinttype(nqubits(G))
     # identical layers share a plan, gate objects included: a frozen rotation is fixed by its Pauli
     # string and angle, so the first layer's gates serve every layer with the same strings and angles
@@ -336,8 +401,6 @@ function _plan(G::AbstractSiteSymmetry, circuit, thetas; order, subgroups::Bool,
     for (positions, (before, after)) in zip(layers, whole)
         gates = _layergates(circuit, positions)
         isempty(gates) && continue          # a given layer without gates
-        any(gate -> gate isa SymmetryMerge, gates) && throw(ArgumentError(
-            "The circuit already holds `SymmetryMerge` gates; propagate it as it is."))
         if all(_isrotation, gates)
             pstrs, angles = _rotationdata(TT, gates)
             inside = before && after        # the layer is then made of whole pieces

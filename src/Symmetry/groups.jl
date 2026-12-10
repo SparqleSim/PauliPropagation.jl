@@ -69,7 +69,8 @@ symmetrymerge(G::AbstractSiteSymmetry, thing::Union{AbstractPauliSum,AbstractPau
 ## Merging as a gate
 
 """
-    SymmetryMerge(group::AbstractSiteSymmetry, gate)
+    SymmetryMerge(group::AbstractSiteSymmetry, gate; heisenberg=nothing, converted=false)
+    SymmetryMerge(group, gate, heisenberg[, converted])
 
 A gate that applies `gate`, a rotation or any other gate, and then merges the Pauli sum under
 `group`: one step of the plan that [`symmetrycircuit`](@ref) builds and [`symmetrypropagate`](@ref)
@@ -80,9 +81,12 @@ produced, and a relative threshold `min_rel_coeff` is a fraction of the largest 
 the merge. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
 entries per merge gate and `@peakpaulis` reports the largest sum ever held.
 
-A merge gate planned by `symmetrycircuit` remembers the picture it was planned for.
-Propagating it in the other picture throws, and so does propagating it after a conversion by
-hand. One made by hand follows the circuit it is in.
+A planned merge records its picture (`heisenberg=true` or `false`). Conversion to that
+picture sets `converted=true`, so a second conversion throws. A hand-made merge follows
+the surrounding circuit by default (`heisenberg=nothing`).
+
+Use `copy(merge)` for a shallow copy that preserves both settings.
+`SymmetryMerge(merge.group, merge.gate)` constructs a new hand-made merge.
 """
 struct SymmetryMerge{G<:AbstractSiteSymmetry,T<:Gate} <: StaticGate
     group::G
@@ -90,12 +94,20 @@ struct SymmetryMerge{G<:AbstractSiteSymmetry,T<:Gate} <: StaticGate
     heisenberg::Union{Bool,Nothing}     # the picture the merge was planned for; `nothing` for one made by hand
     converted::Bool                     # whether a planned merge was converted to its picture already
 
-    function SymmetryMerge(group::G, gate::T, heisenberg::Union{Bool,Nothing}=nothing, converted::Bool=false) where {G<:AbstractSiteSymmetry,T<:Gate}
+    function SymmetryMerge(group::G, gate::T, heisenberg::Union{Bool,Nothing}, converted::Bool=false) where {G<:AbstractSiteSymmetry,T<:Gate}
         isparametrized(gate) && throw(ArgumentError(
             "The gate of a `SymmetryMerge` takes no parameter; freeze it with its angle first."))
+        converted && isnothing(heisenberg) && throw(ArgumentError(
+            "A converted merge needs a picture. Set heisenberg=true or false."))
         return new{G,T}(group, gate, heisenberg, converted)
     end
 end
+
+SymmetryMerge(group::AbstractSiteSymmetry, gate::Gate; heisenberg::Union{Bool,Nothing}=nothing, converted::Bool=false) =
+    SymmetryMerge(group, gate, heisenberg, converted)
+
+# Immutable wrapper around the group and gate, which a shallow copy shares.
+Base.copy(merge::SymmetryMerge) = merge
 
 # on every qubit, so that no gate is moved past a merge
 PropagationBase.qinds(gate::SymmetryMerge) = 1:nqubits(gate.group)
@@ -125,7 +137,13 @@ function _checkpicture(gate::SymmetryMerge, heisenberg::Bool)
     return
 end
 
-Base.show(io::IO, gate::SymmetryMerge) = print(io, "SymmetryMerge(", gate.group, ", ", gate.gate, ")")
+function Base.show(io::IO, merge::SymmetryMerge)
+    print(io, "SymmetryMerge(", merge.group, ", ", merge.gate)
+    if !isnothing(merge.heisenberg)
+        print(io, "; heisenberg=", merge.heisenberg, ", converted=", merge.converted)
+    end
+    print(io, ")")
+end
 
 # Apply the gate with the coefficient criteria held back (weight and frequency truncation still
 # happen at the gate), count the strings, then merge: `mapterms!` rewrites every string to its
