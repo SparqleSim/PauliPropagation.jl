@@ -245,8 +245,9 @@ that maps them onto themselves, which is `G` again after the last gate. Other la
 whole and merged under `G` after their last gate.
 
 Like every circuit of the library, the plan is in the written order of the picture it is built
-for and is to be propagated with the same `heisenberg`; with the other one `propagate` throws,
-since the merges would follow the wrong gates. With `heisenberg=true` (the default) the
+for and is to be propagated as it is with the same `heisenberg`. With the other one, or after
+a conversion by hand with `toheisenberg` or `toschrodinger`, `propagate` throws, since the
+merges would follow the wrong gates. With `heisenberg=true` (the default) the
 gates are applied from the back, so the plan of a layer reads backwards; with `heisenberg=false`
 it reads in the order the gates are applied.
 
@@ -272,15 +273,17 @@ it reads in the order the gates are applied.
 - `check=true`: verify that rotation layers commute and are `G`-invariant, angles included
   (two angles count as equal within `1e-10`), and that other gates commute and are invariant as
   a set. `check=false` skips these tests, for gates whose invariance cannot be verified. The
-  layers are found as with the check, but the sum is merged only where no piece of the circuit
-  as written is split: every run of consecutive gates other than rotations, and every layer of
-  rotations among consecutive rotations, is then applied completely or not at all. Gates that
-  are invariant only together, like the three `CNOT`s of a `SWAP`, are therefore never merged
-  apart, and where the layers cut across the pieces a merge is left out, which costs memory
-  and never accuracy. The result is exact if every piece is `G`-invariant, or if every layer
-  is, as with the check; you also assert that a layer given in the circuit commutes. If
-  neither holds the result is wrong without an error: of a ZZ rotation written as `CNOT`,
-  `RZ`, `CNOT`, for example, no piece is invariant. The plan shows every merge.
+  layers are found as with the check, but the sum is merged only where the circuit as written
+  allows it. Its pieces are the runs of consecutive gates other than rotations and the layers
+  of rotations found among consecutive rotations. A merge after a layer needs every piece to
+  be applied completely or not at all, and the merges inside a layer of rotations need that
+  layer to be made of whole pieces. Gates that are invariant only together, like the three
+  `CNOT`s of a `SWAP`, are therefore never merged apart, and where the layers cut across the
+  pieces a merge is left out, which costs memory and never accuracy. The result is exact if
+  every piece is `G`-invariant, or if every layer is, as with the check; you also assert that
+  a layer given in the circuit commutes. If neither holds the result is wrong without an
+  error: of a ZZ rotation written as `CNOT`, `RZ`, `CNOT`, for example, no piece is invariant.
+  The plan shows every merge.
 
 # Example
 ```julia

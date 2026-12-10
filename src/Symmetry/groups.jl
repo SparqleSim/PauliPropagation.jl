@@ -80,18 +80,20 @@ produced, and a relative threshold `min_rel_coeff` is a fraction of the largest 
 the merge. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
 entries per merge gate and `@peakpaulis` reports the largest sum ever held.
 
-A merge gate planned by `symmetrycircuit` remembers the picture it was planned for, and
-propagating it in the other picture throws. One made by hand follows the circuit it is in.
+A merge gate planned by `symmetrycircuit` remembers the picture it was planned for.
+Propagating it in the other picture throws, and so does propagating it after a conversion by
+hand. One made by hand follows the circuit it is in.
 """
 struct SymmetryMerge{G<:AbstractSiteSymmetry,T<:Gate} <: StaticGate
     group::G
     gate::T
     heisenberg::Union{Bool,Nothing}     # the picture the merge was planned for; `nothing` for one made by hand
+    converted::Bool                     # whether a planned merge was converted to its picture already
 
-    function SymmetryMerge(group::G, gate::T, heisenberg::Union{Bool,Nothing}=nothing) where {G<:AbstractSiteSymmetry,T<:Gate}
+    function SymmetryMerge(group::G, gate::T, heisenberg::Union{Bool,Nothing}=nothing, converted::Bool=false) where {G<:AbstractSiteSymmetry,T<:Gate}
         isparametrized(gate) && throw(ArgumentError(
             "The gate of a `SymmetryMerge` takes no parameter; freeze it with its angle first."))
-        return new{G,T}(group, gate, heisenberg)
+        return new{G,T}(group, gate, heisenberg, converted)
     end
 end
 
@@ -104,16 +106,23 @@ PropagationBase._appliesbyclass(::SymmetryMerge) = false
 # The gate inside follows the picture like a bare gate (`toheisenberg` leaves a static gate as it
 # is, `toschrodinger` transposes it). The merge itself is the same operation in both pictures, but
 # it is exact only after the gates applied before it in the picture it was planned for, so a
-# planned merge is refused in the other picture, where it would follow other gates.
+# planned merge is refused in the other picture, where it would follow other gates. `propagate`
+# converts a circuit once, so a plan that was converted by hand before is refused as well.
 function _toheisenberg(gate::SymmetryMerge)
-    gate.heisenberg === false && throw(ArgumentError(
-        "This plan was built by `symmetrycircuit` with `heisenberg=false`; propagate it with `heisenberg=false`."))
-    return SymmetryMerge(gate.group, toheisenberg(gate.gate), gate.heisenberg)
+    _checkpicture(gate, true)
+    return SymmetryMerge(gate.group, toheisenberg(gate.gate), gate.heisenberg, gate.heisenberg !== nothing)
 end
 function _toschrodinger(gate::SymmetryMerge)
-    gate.heisenberg === true && throw(ArgumentError(
-        "This plan was built by `symmetrycircuit` with `heisenberg=true`; propagate it with `heisenberg=true`."))
-    return SymmetryMerge(gate.group, toschrodinger(gate.gate), gate.heisenberg)
+    _checkpicture(gate, false)
+    return SymmetryMerge(gate.group, toschrodinger(gate.gate), gate.heisenberg, gate.heisenberg !== nothing)
+end
+function _checkpicture(gate::SymmetryMerge, heisenberg::Bool)
+    gate.heisenberg === nothing && return          # made by hand
+    gate.heisenberg == heisenberg || throw(ArgumentError(
+        "This plan was built by `symmetrycircuit` with `heisenberg=$(gate.heisenberg)`; propagate it with `heisenberg=$(gate.heisenberg)`."))
+    gate.converted && throw(ArgumentError(
+        "This plan was converted to its picture already; pass the plan of `symmetrycircuit` to `propagate` as it is."))
+    return
 end
 
 Base.show(io::IO, gate::SymmetryMerge) = print(io, "SymmetryMerge(", gate.group, ", ", gate.gate, ")")

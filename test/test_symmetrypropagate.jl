@@ -534,6 +534,9 @@ end
     @test_throws ArgumentError propagate!(plan_s, PropagationCache(VectorPauliSum(obs)))
     @test_throws ArgumentError PP.Performance.propagate(plan_s, VectorPauliSum(obs))
     @test_throws ArgumentError toheisenberg(plan_s)
+    # nor after a conversion by hand, which `propagate` would repeat
+    @test_throws ArgumentError propagate(toheisenberg(plan), obs)
+    @test_throws ArgumentError propagate(toschrodinger(plan_s), obs; heisenberg=false)
     @test propagate(plan, obs) isa PauliSum && propagate(plan_s, obs; heisenberg=false) isa PauliSum
     # a merge gate made by hand has no picture and follows the circuit it is in
     @test all(heisenberg -> propagate([SymmetryMerge(S, freeze(circuit[1], 0.1))], obs; heisenberg) isa PauliSum, (true, false))
