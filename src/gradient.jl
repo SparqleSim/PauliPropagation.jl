@@ -17,6 +17,8 @@ Noise channels are not supported, frozen or not, because the backward sweep cann
 `overlapfunc` must be linear in the coefficients of the Pauli sum it is handed, e.g. any of
 `overlapwithzero`, `overlapwithplus`, `overlapwithcomputational`, `overlapwithmaxmixed`, or
 `overlapwithpaulisum`.
+`thread` does not reach `overlapfunc`: to turn off multithreading there as well, pass it to the overlap,
+e.g. `psum -> overlapwithpaulisum(rho, psum; thread=false)`.
 `kwargs` are passed on to `applymergetruncate!` in the forward sweep and the operator side of the
 backward sweep.
 The backward sweep keeps a Pauli string that `min_abs_coeff` or `min_rel_coeff` would drop as long as the derivative

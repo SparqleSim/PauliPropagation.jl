@@ -110,9 +110,54 @@ end
 
     rho = prod(PauliSum([PauliString(nq, :I, qind, 1 / 2), PauliString(nq, :Z, qind, 1 / 2)]) for qind in 1:nq)
     @test overlapwithpaulisum(rho, psum) == overlapwithzero(psum) == 1.1
+end
 
 
+@testset "thread keyword of the overlaps" begin
 
+    # enough Pauli strings for a threaded sum to split into tasks (run with several threads to exercise it)
+    nq = 9
+    circ = hardwareefficientcircuit(nq, 4; topology=bricklayertopology(nq))
+    thetas = 0.1 .* (1:countparameters(circ))
+    pstr = PauliString(nq, :Z, 5)
+    vecsum = propagate(circ, VectorPauliSum(pstr), thetas; min_abs_coeff=0.0)
+    vectarget = sortterms(propagate(circ, VectorPauliSum(pstr), 1.1 .* thetas; min_abs_coeff=0.0))
+    @test length(vecsum) > 2 * PB._MIN_ELEMS_PER_TASK
 
+    # at least one sum of a pair is cheap to look up in: a dictionary or a sorted array
+    for psum in (vecsum, PauliSum(vecsum)), target in (vectarget, PauliSum(vectarget))
+        @test scalarproduct(target, psum; thread=false) ≈ scalarproduct(target, psum)
+        @test scalarproduct(psum, target; thread=false) ≈ scalarproduct(target, psum)
+        @test overlapwithpaulisum(target, psum; thread=false) ≈ overlapwithpaulisum(target, psum)
+    end
+    @test 0 < abs(scalarproduct(vectarget, vecsum; thread=false)) < 1   # neither orthogonal nor equal
 
+    for psum in (vecsum, PauliSum(vecsum))
+        @test overlapwithzero(psum; thread=false) ≈ overlapwithzero(psum)
+        @test overlapwithplus(psum; thread=false) ≈ overlapwithplus(psum)
+        @test overlapwithcomputational(psum, [1, 4]; thread=false) ≈ overlapwithcomputational(psum, [1, 4])
+        @test overlapwithmaxmixed(psum; thread=false) == overlapwithmaxmixed(psum)
+    end
+
+    # with `thread=false` every Pauli string is visited on the calling thread
+    visited = zeros(Bool, Threads.maxthreadid())
+    visit(pstr) = (visited[Threads.threadid()] = true; false)
+    overlapbyorthogonality(visit, vecsum; thread=false)
+    @test findall(visited) == [Threads.threadid()]
+
+    # a single Pauli string has nothing to thread, and takes the keyword all the same
+    @test scalarproduct(vecsum, pstr; thread=false) == scalarproduct(pstr, vecsum; thread=false) == scalarproduct(vecsum, pstr)
+    @test scalarproduct(pstr, pstr; thread=false) == 1.0
+    @test overlapwithpaulisum(vectarget, pstr; thread=false) == overlapwithpaulisum(vectarget, pstr)
+    @test overlapwithzero(pstr; thread=false) == overlapwithzero(pstr.term; thread=false) == 1.0
+    @test overlapwithplus(pstr; thread=false) == 0.0
+    @test overlapwithcomputational(pstr, [5]; thread=false) == -1.0
+    @test overlapwithmaxmixed(pstr; thread=false) == 0.0
+
+    # `rewindgradient` hands its `overlapfunc` the propagated sum and then single Pauli strings:
+    # one closure with `thread=false` serves both
+    expec, grad = rewindgradient(circ, VectorPauliSum(pstr), thetas, psum -> scalarproduct(vectarget, psum))
+    serial_expec, serial_grad = rewindgradient(circ, VectorPauliSum(pstr), thetas, psum -> scalarproduct(vectarget, psum; thread=false); thread=false)
+    @test serial_expec ≈ expec
+    @test serial_grad ≈ grad
 end
