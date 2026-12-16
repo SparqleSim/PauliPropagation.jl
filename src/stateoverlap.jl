@@ -1,6 +1,6 @@
 ### This file contains the functions to calculate the overlap between between backpropagated pauli strings and states or general operators.
 
-#     overlapbyorthogonality(orthogonalfunc::Function, psum::PauliSum)
+#     overlapbyorthogonality(orthogonalfunc::Function, psum::PauliSum; thread=true)
 #     overlapbyorthogonality(orthogonalfunc::Function, pstr::PauliString)
 #     overlapbyorthogonality(orthogonalfunc::Function, pstr::Integer)
 
@@ -32,7 +32,7 @@ end
 
 Calculates the overlap of a Pauli sum with the zero state |0><0|,
 i.e., Tr[psum * |0><0|] = <0|psum|0> or Tr[pstr * |0><0|] = <0|pstr|0>.
-On array-backed sums, `thread=false` turns off multithreading, the same as in `propagate`.
+With `thread=false`, the overlap is computed on a single thread.
 """
 overlapwithzero(pobj; thread::Bool=true) = overlapbyorthogonality(containsXorY, pobj; thread)
 
@@ -42,7 +42,7 @@ overlapwithzero(pobj; thread::Bool=true) = overlapbyorthogonality(containsXorY, 
 
 Calculates the overlap of a Pauli sum or Pauli string with the plus state |+><+|,
 i.e. Tr[psum * |+><+|] = <+|psum|+> or Tr[pstr * |+><+|] = <+|pstr|+>.
-On array-backed sums, `thread=false` turns off multithreading, the same as in `propagate`.
+With `thread=false`, the overlap is computed on a single thread.
 """
 overlapwithplus(psum; thread::Bool=true) = overlapbyorthogonality(containsYorZ, psum; thread)
 
@@ -58,7 +58,7 @@ Calculates the overlap of a Pauli sum or Pauli string with the computational bas
 which has one-bits at all specified `indices` and zero-bits elsewhere.
 If |x><x| is a computational basis state, it we compute Tr[psum * |x><x|] = <x|psum|x> or Tr[pstr * |x><x|] = <x|pstr|x>.
 For example, `overlapwithcomputational(psum, [1,2,4])` returns the overlap with `|1101000...>`.
-On array-backed sums, `thread=false` turns off multithreading, the same as in `propagate`.
+With `thread=false`, the overlap is computed on a single thread.
 """
 function overlapwithcomputational(psum, onebitinds; thread::Bool=true)
     signed_coeff(pstr, coeff) = tonumber(coeff) * _calcsignwithones(pstr, onebitinds)
@@ -127,8 +127,7 @@ Important: This is not equivalent to the trace `Tr[psum1 * psum2]` but instead  
 and equivalently for Pauli strings.
 The Pauli strings of one sum are looked up in the other, in whichever direction costs less:
 a dictionary finds a Pauli string at once, whereas an array sum bisects its sorted prefix and scans the rest.
-On array-backed sums, `thread=false` turns off multithreading, the same as in `propagate`. It's safe to call from inside your own threaded loop
-(e.g. `Threads.@threads for i in eachindex(psums); scalarproduct(target, psums[i]; thread=false); end`).
+With `thread=false`, the scalar product is computed on a single thread, e.g. when the caller already threads over many sums.
 With a `PauliString` there is a single lookup and nothing to thread: `thread` is accepted so that one call serves
 sums and Pauli strings alike, as the `overlapfunc` of `rewindgradient` needs.
 """
@@ -176,32 +175,36 @@ end
 
 # returns a new filtered dictionary, but doesn't overlap with anything
 """
-    zerofilter(psum)
+    zerofilter(psum; thread=true)
 
 Return a filtered Pauli sum with only Pauli strings that are not orthogonal to the zero state |0><0|.
+With `thread=false`, the Pauli sum is filtered on a single thread.
 """
-zerofilter(psum) = filterterms(!containsXorY, psum)
+zerofilter(psum; thread::Bool=true) = filterterms(!containsXorY, psum; thread)
 
 """
-    zerofilter!(psum)
+    zerofilter!(psum; thread=true)
 
 Filter a Pauli sum in-place with only Pauli strings that are not orthogonal to the zero state |0><0|.
+With `thread=false`, the Pauli sum is filtered on a single thread.
 """
-zerofilter!(psum) = filterterms!(!containsXorY, psum)
+zerofilter!(psum; thread::Bool=true) = filterterms!(!containsXorY, psum; thread)
 
 """
-    plusfilter(psum)
+    plusfilter(psum; thread=true)
 
 Return a filtered Pauli sum with only Pauli strings that are not orthogonal to the plus state |+><+|.
+With `thread=false`, the Pauli sum is filtered on a single thread.
 """
-plusfilter(psum) = filterterms(!containsYorZ, psum)
+plusfilter(psum; thread::Bool=true) = filterterms(!containsYorZ, psum; thread)
 
 """
-    plusfilter!(psum)
+    plusfilter!(psum; thread=true)
 
 Filter a Pauli sum in-place with only Pauli strings that are not orthogonal to the plus state |+><+|.
+With `thread=false`, the Pauli sum is filtered on a single thread.
 """
-plusfilter!(psum) = filterterms!(!containsYorZ, psum)
+plusfilter!(psum; thread::Bool=true) = filterterms!(!containsYorZ, psum; thread)
 
 
 

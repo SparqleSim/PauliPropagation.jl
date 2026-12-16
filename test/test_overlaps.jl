@@ -137,7 +137,13 @@ end
         @test overlapwithplus(psum; thread=false) ≈ overlapwithplus(psum)
         @test overlapwithcomputational(psum, [1, 4]; thread=false) ≈ overlapwithcomputational(psum, [1, 4])
         @test overlapwithmaxmixed(psum; thread=false) == overlapwithmaxmixed(psum)
+        # and the filters by the same states
+        @test PauliSum(zerofilter(psum; thread=false)) == PauliSum(zerofilter(psum))
+        @test PauliSum(plusfilter(psum; thread=false)) == PauliSum(plusfilter(psum))
+        @test PauliSum(zerofilter!(deepcopy(psum); thread=false)) == PauliSum(zerofilter(psum))
+        @test PauliSum(plusfilter!(deepcopy(psum); thread=false)) == PauliSum(plusfilter(psum))
     end
+    @test 0 < length(zerofilter(vecsum)) < length(vecsum)
 
     # with `thread=false` every Pauli string is visited on the calling thread
     visited = zeros(Bool, Threads.maxthreadid())
