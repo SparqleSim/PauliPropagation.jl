@@ -272,12 +272,10 @@ end
     @test layersmatchgates(layers, params, gates, flat_params, VECTOR_TEST_SUMS; max_weight=6.0, min_abs_coeff=0.08)
     # layers of Clifford gates without a weight limit truncate nothing
     @test layersmatchgates([cliffords, entanglers], [], vcat(cliffords.gates, entanglers.gates), Float64[], VECTOR_TEST_SUMS; min_abs_coeff=1e-2)
-    # and no term budget is applied to gates that create no Pauli strings, in a layer or one after the other, before the
-    # sum is truncated to it once after the circuit
-    @test layersmatchgates(layers, params, gates, flat_params, VECTOR_TEST_SUMS; min_abs_coeff=0.0, max_terms=100)
+    # and gates that create no Pauli strings apply no term budget, in a layer or one after the other
     @test length(psum) > 100
-    @test propagate(layers, psum, params; min_abs_coeff=0.0, max_terms=100) ==
-          truncate!(propagate(layers, psum, params; min_abs_coeff=0.0); min_abs_coeff=0.0, max_terms=100)
+    @test layersmatchgates(layers, params, gates, flat_params, VECTOR_TEST_SUMS; min_abs_coeff=0.0, max_terms=100)
+    @test propagate(layers, psum, params; min_abs_coeff=0.0, max_terms=100) == propagate(layers, psum, params; min_abs_coeff=0.0)
 end
 
 @testset "the plan of a layer applied in one visit is checked before its entries are read" begin
@@ -367,23 +365,9 @@ end
     @test agreeswithgates(layers, params, gates, flat_params; min_abs_coeff=0.0)
     # with the inputs within the truncations, which the gates one after the other would otherwise truncate at the first gate
     @test agreeswithgates(layers, params, gates, flat_params; max_weight=6.0, min_abs_coeff=0.08)
-
-    # a term budget enters a layer applied class by class as the coefficient threshold that keeps the budget of the sum
-    # before the layer, and the sum is truncated to the budget once after the circuit
-    max_terms = 100
-    @test length(psum) > max_terms
-    for (circuit, circuit_params) in (([custom], []), ([transfer_maps], []), ([mixed], params)), (T, heisenberg) in GATELAYER_TEST_SUMS
-        if !heisenberg
-            continue
-        end
-        layered = propagate(circuit, T(psum), circuit_params; min_abs_coeff=0.0, max_terms, max_terms_rtol=0.0)
-        threshold = topkabscoeff(T(psum), max_terms; rtol=0.0)
-        reference = propagate(circuit, T(psum), circuit_params; min_abs_coeff=threshold)
-        @test threshold > 0 && reference != propagate(circuit, T(psum), circuit_params; min_abs_coeff=0.0)
-        reference = truncate!(reference; min_abs_coeff=0.0, max_terms, max_terms_rtol=0.0)
-        @test PauliSum(layered) == PauliSum(reference)
-        @test 1 < length(layered) <= max_terms
-    end
+    # a term budget follows the coefficients after every gate, so the layers apply their gates one after the other
+    @test length(psum) > 100
+    @test agreeswithgates(layers, params, gates, flat_params; min_abs_coeff=0.0, max_terms=100)
 end
 
 @testset "torotationlayers leaves other gates as they are, and a layer without parametrized gates takes none" begin
@@ -423,7 +407,7 @@ end
     reference_value, reference_gradient = rewindgradient([PauliRotation(:X, 1), entanglers.gates..., PauliRotation(:Z, 2)], psum, [0.3, 0.4], overlapwithzero; min_abs_coeff=0.0)
     @test value ≈ reference_value && gradient ≈ reference_gradient
     # and the operator with its dual in the gradient takes the route that the operator takes
-    @test PP._layerroute(entanglers, PP.wrapdual(PropagationCache(psum), overlapwithzero), nothing) === PP._applymap!
+    @test PP._layerroute(entanglers, PP.wrapdual(PropagationCache(psum), overlapwithzero)) === PP._applymap!
 
     # a T gate is gathered with the rotations it commutes with
     t_circuit = Gate[TGate(1), PauliRotation([:Z, :Z], [1, 2]), PauliRotation(:X, 1)]

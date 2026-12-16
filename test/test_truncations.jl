@@ -154,16 +154,19 @@ end
     vpsum = VectorPauliSum(nq, UInt64.(1:n), magnitudes .* rand(rng, (-1, 1), n))
     @test topkabscoeff(vpsum, K; thread=true) == topkabscoeff(vpsum, K; thread=false)
     for rtol in (0.05, 0.01, 0.001, 0.0)
-        truncated = truncate(vpsum; min_abs_coeff=0.0, max_terms=K, max_terms_rtol=rtol)
-        n_kept = length(truncated)
+        n_kept = count(>=(topkabscoeff(vpsum, K; rtol)), magnitudes)
         @test abs(n_kept - K) <= rtol * K
-        @test minimum(abs, PB.coefficients(truncated)) >= partialsort(magnitudes, n_kept; rev=true)
     end
+    truncated = truncate(vpsum; min_abs_coeff=0.0, max_terms=K)
+    n_kept = length(truncated)
+    @test abs(n_kept - K) <= 0.05 * K
+    @test minimum(abs, PB.coefficients(truncated)) >= partialsort(magnitudes, n_kept; rev=true)
 
     # tied magnitudes are kept or dropped together, whichever count is closer to K
+    tied_magnitudes = [fill(1.0, 100); fill(0.5, 100)]
     tied = VectorPauliSum(nq, UInt64.(1:200), [fill(1.0, 100); fill(-0.5, 100)])
-    @test length(truncate(tied; min_abs_coeff=0.0, max_terms=150, max_terms_rtol=0.0)) == 200
-    @test length(truncate(tied; min_abs_coeff=0.0, max_terms=120, max_terms_rtol=0.0)) == 100
+    @test count(>=(topkabscoeff(tied, 150; rtol=0.0)), tied_magnitudes) == 200
+    @test count(>=(topkabscoeff(tied, 120; rtol=0.0)), tied_magnitudes) == 100
 
     # during propagation, Dict- and Array-based propagation must agree
     circ, pstr, thetas = brickcircuit(42)

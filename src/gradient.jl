@@ -21,9 +21,9 @@ Noise channels are not supported, frozen or not, because the backward sweep cann
 e.g. `psum -> overlapwithpaulisum(rho, psum; thread=false)`.
 `kwargs` are passed on to `applymergetruncate!` in the forward sweep and the operator side of the
 backward sweep.
-The backward sweep keeps a Pauli string that `min_abs_coeff` or `min_rel_coeff` would drop as long as the derivative
-of the expectation by its coefficient is, in absolute value, at least `keep_rel_dual` times the largest such derivative
-over the Pauli strings of the propagated operator.
+The backward sweep keeps a Pauli string that `min_abs_coeff`, `min_rel_coeff` or `max_terms` would drop as long as the
+derivative of the expectation by its coefficient is, in absolute value, at least `keep_rel_dual` times the largest such
+derivative over the Pauli strings of the propagated operator.
 With `keep_rel_dual=Inf`, the backward sweep truncates by the coefficients of the operator alone.
 Returns `(expec, grad)`.
 
@@ -92,9 +92,9 @@ _isdifferentiable(layer::GateLayer) = all(_isdifferentiable, layer.gates)
 _zerogradient(params) = [zero(float(param)) for param in params]
 
 # The custom truncation of the backward sweep, which holds the user's customtruncfunc for the coefficient of the
-# operator. The truncation of coefficients that holds it keeps a Pauli string below its threshold, from `min_abs_coeff`
-# or `min_rel_coeff`, whose dual coefficient is at least `keep_abs_dual` in absolute value. `max_freq` and `max_sins`
-# truncate no number, and the coefficients of the operator are numbers.
+# operator. The truncation of coefficients that holds it keeps a Pauli string below its threshold, from `min_abs_coeff`,
+# `min_rel_coeff` or `max_terms`, whose dual coefficient is at least `keep_abs_dual` in absolute value. `max_freq` and
+# `max_sins` truncate no number, and the coefficients of the operator are numbers.
 struct _KeepAbsDual{D<:Real,F}
     keep_abs_dual::D
     customtruncfunc::F
@@ -153,18 +153,14 @@ end
 # Records the gradient of a GateLayer: the derivatives by the parameters of its rotations.
 # A layer that `applymergetruncate!` applies as rotations class by class is undone in one pass, which adds up the
 # gradients of its rotations, and any other layer has its gates undone one by one.
-function _undostep!(layer::GateLayer, state::_BackwardSweepState, params;
-    min_abs_coeff::Real=1e-10, min_rel_coeff=nothing, max_terms=nothing, max_terms_rtol::Real=0.05, kwargs...)
-
-    # past a barrier to inference, so that a layer compiles only the way it is undone, with the term budget where
-    # `applymergetruncate!` applies it: as a coefficient threshold from the sum before the layer in one pass, or after
-    # every gate
-    rotation_grads = if _layerroute(layer, state.cache, min_rel_coeff) === _applyrotationlayer!
-        budget_min_abs_coeff = _budgetmincoeff(state.cache, min_abs_coeff, max_terms, max_terms_rtol; kwargs...)
-        Base.inferencebarrier(_undolayer!)(layer, state.cache, params; min_abs_coeff=budget_min_abs_coeff, min_rel_coeff, kwargs...)
+function _undostep!(layer::GateLayer, state::_BackwardSweepState, params; kwargs...)
+    undo! = if _layerroute(layer, state.cache; kwargs...) === _applyrotationlayer!
+        _undolayer!
     else
-        Base.inferencebarrier(_undogatesonebyone!)(layer, state.cache, params; min_abs_coeff, min_rel_coeff, max_terms, max_terms_rtol, kwargs...)
+        _undogatesonebyone!
     end
+    # past a barrier to inference, so that a layer compiles only the way it is undone
+    rotation_grads = Base.inferencebarrier(undo!)(layer, state.cache, params; kwargs...)
 
     state.param_idx += 1
     state.grad[state.param_idx] = _layergradient(params, rotation_grads)

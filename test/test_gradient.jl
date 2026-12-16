@@ -488,9 +488,10 @@ end
         for psum in (VectorPauliSum(obs), PauliSum(obs), MultiPauliSum(VectorPauliSum(obs), 4))
             exact_expec, exact_grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0)
 
-            # a budget that the sum stays within changes nothing
+            # a budget that the sum stays within changes nothing but the order in which the rotations of a layer add up,
+            # since it takes them one by one
             expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms=4^nq)
-            @test expec == exact_expec && grad == exact_grad
+            @test expec ≈ exact_expec && all(isapprox(entry, exact_entry; atol=1e-12) for (entry, exact_entry) in zip(grad, exact_grad))
 
             # and one that truncates is applied as `propagate` applies it, in both sweeps
             expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms)
