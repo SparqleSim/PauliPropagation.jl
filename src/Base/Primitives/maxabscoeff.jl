@@ -18,12 +18,12 @@ It is found by radix select on the bits of the magnitudes, never by sorting: a p
 buckets, and the bucket holding the `k`-th largest is split by further passes on the next 16 bits until keeping
 or dropping it lands within `rtol * k` of `k`, at most four passes in all. `rtol=0` is exact up to ties:
 coefficients of equal magnitude are kept or dropped together, whichever count is closer to `k`.
-Returns zero when `k` is at least the number of terms.
+Returns zero when there are at most `(1 + rtol) * k` terms, which keeps them all.
 """
 function topkabscoeff(thing::Union{AbstractTermSum,AbstractPropagationCache}, k::Integer; rtol::Real=0.05, thread::Bool=true)
     k >= 1 || throw(ArgumentError("k must be at least 1, got $k"))
     rtol >= 0 || throw(ArgumentError("rtol must be non-negative, got $rtol"))
-    k >= length(thing) && return 0.0
+    length(thing) <= (1 + rtol) * k && return 0.0
 
     prefix = UInt64(0)   # the bits above `shift + 16` of the bucket being split
     above = 0            # terms in buckets above the one being split
