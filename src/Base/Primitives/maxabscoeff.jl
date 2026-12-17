@@ -64,13 +64,16 @@ function _magnitudehistogram(::MultiSumStorage, thing, prefix::UInt64, shift::In
 end
 
 # Counts the coefficients whose magnitude bits above `shift + 16` equal `prefix` into 2^16 buckets by the
-# 16 bits at `shift`. On the first pass `prefix` is 0 and matches everything, since `x >> 64 == 0`.
+# 16 bits at `shift`. The bits above are compared under a mask, which is zero on the first pass, and the digit is
+# shifted modulo 64, which keeps Julia's check for shifts of 64 bits or more out of the loop.
 function _countmagnitudes(coeffs, prefix::UInt64, shift::Int, thread::Bool)
+    prefix_mask = typemax(UInt64) << (shift + 16)
+    prefix_bits = prefix << (shift + 16)
     function count_into!(counts, coefficients)
         @inbounds for coefficient in coefficients
             bits = _magnitudebits(coefficient)
-            if bits >> (shift + 16) == prefix
-                counts[Int((bits>>shift)&0xFFFF)+1] += 1
+            if bits & prefix_mask == prefix_bits
+                counts[Int((bits>>(shift&63))&0xFFFF)+1] += 1
             end
         end
         return counts
