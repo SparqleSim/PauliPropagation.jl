@@ -502,6 +502,34 @@ end
         end
     end
 
+    @testset "Rotation layers with a term budget in one pass" begin
+        nq = 8
+        rng = MersenneTwister(5)
+        layers = Gate[PauliRotationLayer(symbols, qinds) for _ in 1:2 for (symbols, qinds) in ((:X, 1:nq), ([:Z, :Z], bricklayertopology(nq)))]
+        params = [0.3 .+ 0.6 .* rand(rng, countparameters(layer)) for layer in layers]
+        # every Pauli string on the qubits, so that the sum and the budget are large enough for one pass in both sweeps
+        dense = VectorPauliSum(nq, collect(UInt16, 0:4^nq-1), randn(rng, 4^nq))
+        max_terms = 20000
+        @test PP._layerroute(layers[1], PP.wrapdual(PropagationCache(dense), overlapwithzero); max_terms) === PP._applyrotationlayer!
+
+        for psum in (dense, MultiPauliSum(dense, 4))
+            exact_expec, exact_grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0)
+
+            # a budget that the sum stays within changes nothing
+            expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms=2 * 4^nq)
+            @test expec ≈ exact_expec && all(isapprox(entry, exact_entry; atol=1e-12) for (entry, exact_entry) in zip(grad, exact_grad))
+
+            # and one that truncates is applied as `propagate` applies it in the forward sweep, and its gradient is about
+            # as close to the exact one as that of the rotations one by one with the same budget
+            expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms)
+            @test expec ≈ overlapwithzero(propagate(layers, psum, params; min_abs_coeff=0.0, max_terms))
+            @test expec != exact_expec
+            _, onebyone_grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, min_rel_coeff=0.0, max_terms)
+            error(gradient) = sqrt(sum(sum(abs2, entry - exact_entry) for (entry, exact_entry) in zip(gradient, exact_grad)))
+            @test error(grad) <= 2 * error(onebyone_grad)
+        end
+    end
+
     @testset "Layer of rotations acting on different numbers of limbs" begin
         # above 128 qubits a rotation on at most two 64-bit limbs gets a rule for those limbs and one on more limbs a
         # rule for the whole Pauli string, so the rules of this layer have two types

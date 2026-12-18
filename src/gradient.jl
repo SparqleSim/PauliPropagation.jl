@@ -395,12 +395,18 @@ end
 # its coefficients, and returns the gradient of every parametrized rotation: what the pairs of Pauli strings that a
 # rotation mixes contribute, recorded by the rules the rotations are applied through and added up over the classes.
 function _undolayer!(layer::GateLayer, cache, params; min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf,
-    max_sins::Real=Inf, min_rel_coeff=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
+    max_sins::Real=Inf, min_rel_coeff=nothing, max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
 
-    truncfunc = buildtruncfunc(cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
     rotations, angles = _rotationsandangles(layer, params)
     rotation_grads = zeros(length(rotations))
     plan = _preparelayer(rotations, angles, cache)
+    pass_min_abs_coeff = if isnothing(max_terms)
+        min_abs_coeff
+    else
+        _budgetthreshold(plan, cache, max_terms; min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread)
+    end
+    truncfunc = buildtruncfunc(cache;
+        min_abs_coeff=pass_min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
     TT = paulitype(cache)
     CT = coefftype(cache)
     workspace = PropagationBase._takeworkspace(TT, CT, GradientScratch{TT,CT,eltype(plan.rules)})
@@ -408,6 +414,9 @@ function _undolayer!(layer::GateLayer, cache, params; min_abs_coeff::Real=1e-10,
         _undopass!(cache, plan, truncfunc, workspace, rotation_grads; thread)
     finally
         PropagationBase._putbackworkspace!(workspace)
+    end
+    if !isnothing(max_terms)
+        truncate!(cache; min_abs_coeff, max_terms, customtruncfunc, thread)
     end
     is_parametrized = [isparametrized(gate) for gate in layer.gates]
     return rotation_grads[is_parametrized]

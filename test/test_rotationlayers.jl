@@ -634,3 +634,46 @@ end
               propagate(repeat(rotations, 2), T(psum), repeat(angles, 2); max_terms=30)
     end
 end
+
+@testset "PauliRotationLayer applies a term budget in one pass to a large sum" begin
+    nq = 8
+    rng = MersenneTwister(5)
+    # every Pauli string on the qubits, so that the sum and the budget are large enough for one pass
+    dense = VectorPauliSum(nq, collect(UInt16, 0:4^nq-1), randn(rng, 4^nq))
+    layers = Gate[PauliRotationLayer(:X, 1:nq), PauliRotationLayer([:Z, :Z], bricklayertopology(nq))]
+    thetas = [0.3 .+ 0.6 .* rand(rng, countparameters(layer)) for layer in layers]
+    max_terms = 20000
+    @test min(length(dense), max_terms) >= PP._MIN_TERMS_FOR_BUDGET_PASS
+
+    # only a layer of rotations, on a sum and with a budget that are both large, takes the budget in one pass
+    cache = PropagationCache(deepcopy(dense))
+    @test PP._layerroute(layers[1], cache; max_terms) === PP._applyrotationlayer!
+    @test PP._layerroute(layers[1], cache; max_terms=1000) === PB._applygatesonebyone!
+    @test PP._layerroute(layers[1], PropagationCache(VectorPauliSum(PauliString(nq, :Z, 1))); max_terms) === PB._applygatesonebyone!
+    @test PP._layerroute(layers[1], cache; max_terms, min_rel_coeff=1e-3) === PB._applygatesonebyone!
+    @test PP._layerroute(GateLayer(Gate[CliffordGate(:H, 1), CliffordGate(:H, 2)]), cache; max_terms) === PB._applygatesonebyone!
+
+    # the sample holds whole classes, about one in four of them here
+    plan = PP._preparelayer(PP._rotationsandangles(layers[1], thetas[1])..., cache)
+    sample_terms, _ = PB._sampleclasses(plan, cache, 4)
+    sampled_classes = Set(PB._classrepresentative(plan, term) for term in sample_terms)
+    @test count(term -> PB._classrepresentative(plan, term) in sampled_classes, paulis(dense)) == length(sample_terms)
+    @test 0.15 < length(sample_terms) / length(dense) < 0.35
+
+    # the pass truncates where it keeps not much more than the budget
+    threshold = PP._budgetthreshold(plan, cache, max_terms; min_abs_coeff=0.0, max_weight=Inf, max_freq=Inf, max_sins=Inf,
+        customtruncfunc=nothing, thread=true)
+    passed = PropagationCache(deepcopy(dense))
+    PB._applypass!(passed, plan, PP.buildtruncfunc(passed; min_abs_coeff=threshold))
+    @test 0.9 * max_terms <= length(passed) <= 1.3 * max_terms
+
+    # a budget that the layers stay within changes nothing
+    exact = propagate(layers, dense, thetas; min_abs_coeff=0.0)
+    @test propagate(layers, dense, thetas; min_abs_coeff=0.0, max_terms=2 * length(exact)) == exact
+
+    # and one that binds keeps about `max_terms` Pauli strings, the same ones on every kind of sum
+    budgeted = propagate(layers, dense, thetas; min_abs_coeff=0.0, max_terms)
+    @test 0.9 * max_terms <= length(budgeted) <= 1.05 * max_terms
+    @test PauliSum(propagate(layers, PauliSum(dense), thetas; min_abs_coeff=0.0, max_terms)) == PauliSum(budgeted)
+    @test PauliSum(propagate(layers, MultiPauliSum(dense, 4), thetas; min_abs_coeff=0.0, max_terms)) == PauliSum(budgeted)
+end

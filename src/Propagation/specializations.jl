@@ -89,7 +89,10 @@ Such a gate is applied to one class at a time, so what it does to a Pauli string
 Truncation is applied after every gate acting on a Pauli string and at the end of the layer, as when the gates are applied one after the other to Pauli strings within the truncations.
 Unlike the gates one after the other, a layer applied class by class also merges and truncates the Pauli strings that none of its gates act on.
 A `VectorPauliSum` is left without duplicate Pauli strings, but unsorted.
-Other layers, such as layers of imaginary-time rotations, which normalize the whole sum, sums with coefficients that a layer is not applied to in one pass, and truncation by `min_rel_coeff` or `max_terms` apply the gates one after the other.
+Other layers, such as layers of imaginary-time rotations, which normalize the whole sum, sums with coefficients that a layer is not applied to in one pass, and truncation by `min_rel_coeff` apply the gates one after the other.
+A term budget `max_terms` is applied to a layer of Pauli rotations in one pass once the sum and the budget hold at least 16384 Pauli strings.
+The pass truncates below a threshold found by applying the layer to a sample of its classes, and the Pauli strings with the `max_terms` largest coefficients are kept after it.
+Other layers and smaller sums apply the gates of a layer with a term budget one after the other.
 """
 function PropagationBase.applymergetruncate!(layer::GateLayer, prop_cache::AbstractPauliPropagationCache, params; kwargs...)
     apply! = _layerroute(layer, prop_cache; kwargs...)
@@ -99,11 +102,18 @@ function PropagationBase.applymergetruncate!(layer::GateLayer, prop_cache::Abstr
 end
 
 # The function that applies the layer: with one visit of every Pauli string, as rotations class by class, as other gates
-# class by class, or gate by gate. A truncation by `min_rel_coeff` or `max_terms` follows the coefficients after every
-# gate, so it takes the gates one by one.
+# class by class, or gate by gate. A truncation by `min_rel_coeff` follows the largest coefficient after every gate, so
+# it takes the gates one by one, and so does a term budget unless the layer is of rotations and both the sum and the
+# budget are large.
 function _layerroute(layer::GateLayer, prop_cache::AbstractPropagationCache; min_rel_coeff=nothing, max_terms=nothing, kwargs...)
-    if !isnothing(min_rel_coeff) || !isnothing(max_terms)
+    if !isnothing(min_rel_coeff)
         return PropagationBase._applygatesonebyone!
+    elseif !isnothing(max_terms)
+        if _hasrotationpath(layer, prop_cache) && min(length(prop_cache), max_terms) >= _MIN_TERMS_FOR_BUDGET_PASS
+            return _applyrotationlayer!
+        else
+            return PropagationBase._applygatesonebyone!
+        end
     elseif _hasmappath(layer, prop_cache)
         return _applymap!
     elseif _hasrotationpath(layer, prop_cache)
