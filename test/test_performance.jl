@@ -422,3 +422,16 @@ end
         @test all(isapprox(coeff, without_layers[pstr]; atol=1e-12) for (pstr, coeff) in with_layers)
     end
 end
+
+@testset "Performance.propagate rejects a term budget, which the fused path does not implement, in a layer too" begin
+    # Z and ZZ rotations that `propagate` gathers into a single layer on every sum
+    nq = 8
+    circuit = Gate[[PauliRotation(:Z, qind) for qind in 1:nq]; [PauliRotation([:Z, :Z], [qind1, qind2]) for qind1 in 1:nq for qind2 in qind1+1:nq]]
+    thetas = fill(0.1, countparameters(circuit))
+    psum = PauliSum(PauliString(nq, :X, 1))
+    for thing in (psum, VectorPauliSum(psum), MultiPauliSum(VectorPauliSum(psum), 2))
+        layered, _ = Performance._torotationlayers(circuit, thetas, thing)
+        @test only(layered) isa GateLayer
+        @test_throws ArgumentError Performance.propagate(circuit, thing, thetas; max_terms=100)
+    end
+end

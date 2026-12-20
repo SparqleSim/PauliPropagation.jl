@@ -90,42 +90,30 @@ Truncation is applied after every gate acting on a Pauli string and at the end o
 Unlike the gates one after the other, a layer applied class by class also merges and truncates the Pauli strings that none of its gates act on.
 A `VectorPauliSum` is left without duplicate Pauli strings, but unsorted.
 Other layers, such as layers of imaginary-time rotations, which normalize the whole sum, sums with coefficients that a layer is not applied to in one pass, and truncation by `min_rel_coeff` apply the gates one after the other.
-A term budget `max_terms` is applied once, after a layer that is applied class by class, and after every gate of a layer whose gates are applied one after the other.
-A layer applied with one visit of every Pauli string creates none, and applies no term budget, like its gates one after the other.
+A term budget `max_terms` is applied to a layer of Pauli rotations in one pass once the sum and the budget hold at least 16384 Pauli strings.
+The pass truncates below a threshold found by applying the layer to a sample of its classes, and the Pauli strings with the `max_terms` largest coefficients are kept after it.
+Other layers and smaller sums apply the gates of a layer with a term budget one after the other.
 """
-function PropagationBase.applymergetruncate!(layer::GateLayer, prop_cache::AbstractPauliPropagationCache, params;
-    min_rel_coeff=nothing, max_terms=nothing, max_terms_rtol::Real=0.05, kwargs...)
-
-    apply! = _layerroute(layer, prop_cache, min_rel_coeff)
+function PropagationBase.applymergetruncate!(layer::GateLayer, prop_cache::AbstractPauliPropagationCache, params; kwargs...)
+    apply! = _layerroute(layer, prop_cache; kwargs...)
     # past a barrier to inference, so that a layer compiles only the route it takes
-    if apply! === PropagationBase._applygatesonebyone!
-        # the gates apply the term budget themselves
-        Base.inferencebarrier(apply!)(layer, prop_cache, params; min_rel_coeff, max_terms, max_terms_rtol, kwargs...)
-    else
-        Base.inferencebarrier(apply!)(layer, prop_cache, params; min_rel_coeff, kwargs...)
-        if apply! !== _applymap!
-            _truncatetoterms!(prop_cache, max_terms, max_terms_rtol; kwargs...)
-        end
-    end
+    Base.inferencebarrier(apply!)(layer, prop_cache, params; kwargs...)
     return
-end
-
-# A term budget counts the Pauli strings of the whole sum, so it follows the pass over a layer, which hands its
-# keywords on to the classes.
-_truncatetoterms!(prop_cache, ::Nothing, max_terms_rtol; kwargs...) = prop_cache
-function _truncatetoterms!(prop_cache, max_terms, max_terms_rtol; kwargs...)
-    if length(prop_cache) > max_terms
-        truncate!(prop_cache; max_terms, max_terms_rtol, kwargs...)
-    end
-    return prop_cache
 end
 
 # The function that applies the layer: with one visit of every Pauli string, as rotations class by class, as other gates
 # class by class, or gate by gate. A truncation by `min_rel_coeff` follows the largest coefficient after every gate, so
-# it takes the gates one by one.
-function _layerroute(layer::GateLayer, prop_cache::AbstractPropagationCache, min_rel_coeff)
+# it takes the gates one by one, and so does a term budget unless the layer is of rotations and both the sum and the
+# budget are large.
+function _layerroute(layer::GateLayer, prop_cache::AbstractPropagationCache; min_rel_coeff=nothing, max_terms=nothing, kwargs...)
     if !isnothing(min_rel_coeff)
         return PropagationBase._applygatesonebyone!
+    elseif !isnothing(max_terms)
+        if _hasrotationpath(layer, prop_cache) && min(length(prop_cache), max_terms) >= _MIN_TERMS_FOR_BUDGET_PASS
+            return _applyrotationlayer!
+        else
+            return PropagationBase._applygatesonebyone!
+        end
     elseif _hasmappath(layer, prop_cache)
         return _applymap!
     elseif _hasrotationpath(layer, prop_cache)
@@ -431,8 +419,7 @@ _branchmask(gate::AmplitudeDampingNoise, prop_cache) = symboltoint(paulitype(pro
 # multi sum does nothing further when the gate touched no term.
 function _applyxormergetruncate!(gate, prop_cache::AbstractPauliPropagationCache, args...;
     min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf, max_sins::Real=Inf,
-    min_rel_coeff=nothing, max_terms=nothing, max_terms_rtol::Real=0.05, customtruncfunc=nothing,
-    thread::Bool=true, kwargs...)
+    min_rel_coeff=nothing, max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
 
     mask = _branchmask(gate, prop_cache)
     rule = _branchrule(gate, prop_cache, args...)
@@ -443,8 +430,8 @@ function _applyxormergetruncate!(gate, prop_cache::AbstractPauliPropagationCache
         xorbranch!(rule, prop_cache, mask; thread)
         xormerge!(prop_cache, mask; thread)
         truncate!(prop_cache;
-            min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, max_terms, max_terms_rtol,
-            customtruncfunc, thread, kwargs...)
+            min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, max_terms, customtruncfunc,
+            thread, kwargs...)
         return
     end
 

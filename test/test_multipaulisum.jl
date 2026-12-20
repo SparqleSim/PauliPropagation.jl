@@ -147,9 +147,9 @@ end
 
     # max_terms counts terms across all zones, not per zone
     @test topkabscoeff(MultiPauliSum(psum, 4), 50) == topkabscoeff(psum, 50)
-    expected = truncate!(deepcopy(psum); max_terms=50, max_terms_rtol=0.0, min_abs_coeff=0.0)
+    expected = truncate!(deepcopy(psum); max_terms=50, min_abs_coeff=0.0)
     for n_zones in (2, 4, 8), seed in (psum, VectorPauliSum(psum))
-        msum = truncate!(MultiPauliSum(seed, n_zones); max_terms=50, max_terms_rtol=0.0, min_abs_coeff=0.0)
+        msum = truncate!(MultiPauliSum(seed, n_zones); max_terms=50, min_abs_coeff=0.0)
         @test PauliSum(msum) == expected
     end
 
