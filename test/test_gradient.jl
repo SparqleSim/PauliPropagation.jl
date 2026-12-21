@@ -518,7 +518,6 @@ end
         rotation_params = reduce(vcat, layer_params)
         obs = PauliString(nq, [:Z, :Z], [4, 5])
         truncation = (; min_abs_coeff=0.0, max_weight=3)
-        factor = 1.2
 
         # the counts of the forward sweep, then of the backward sweep, after every gate
         sweepcounts(counts, n_gates) = counts[1:n_gates], counts[n_gates+1:end]
@@ -529,11 +528,12 @@ end
             gradient(; kwargs...) = rewindgradient(circuit, psum, params, overlapwithzero; truncation..., kwargs...)
 
             free_counts = @countpaulis free_result = gradient()
-            # the budget alone, without the Pauli strings that the backward sweep keeps for their dual
-            counts = @countpaulis (expec, grad) = gradient(; backward_terms_factor=factor, keep_rel_dual=Inf)
-            forward_counts, backward_counts = sweepcounts(counts, n_gates)
             free_forward_counts, free_backward_counts = sweepcounts(free_counts, n_gates)
-            budget = ceil(Int, factor * forward_counts[end])
+            # a budget of 20% more Pauli strings than the forward sweep ends with
+            budget = ceil(Int, 1.2 * free_forward_counts[end])
+            # the budget alone, without the Pauli strings that the backward sweep keeps for their dual
+            counts = @countpaulis (expec, grad) = gradient(; max_backward_terms=budget, keep_rel_dual=Inf)
+            forward_counts, backward_counts = sweepcounts(counts, n_gates)
 
             # the forward sweep is as without the budget
             @test forward_counts == free_forward_counts && expec == free_result[1]
@@ -545,26 +545,24 @@ end
 
             # the Pauli strings kept for their dual are kept beyond the budget, still short of the sweep without it, and
             # bring the gradient closer to the one without it
-            kept_counts = @countpaulis (_, kept_grad) = gradient(; backward_terms_factor=factor)
+            kept_counts = @countpaulis (_, kept_grad) = gradient(; max_backward_terms=budget)
             @test maximum(sweepcounts(kept_counts, n_gates)[2]) < maximum(free_backward_counts)
             graderror(gradient) = sum(abs2, reduce(vcat, gradient) - reduce(vcat, free_result[2]))
             @test graderror(kept_grad) < graderror(grad)
 
             # a budget that the backward sweep stays within changes nothing
-            roomy_expec, roomy_grad = gradient(; backward_terms_factor=100)
+            roomy_expec, roomy_grad = gradient(; max_backward_terms=4^nq)
             @test roomy_expec == free_result[1]
             @test reduce(vcat, roomy_grad) ≈ reduce(vcat, free_result[2]) rtol = 1e-12
 
-            # with `max_terms`, the backward sweep keeps to the smaller of the two budgets
+            # in the backward sweep it takes the place of `max_terms`, whether it is the smaller budget or the larger
             max_terms = 200
-            @test gradient(; max_terms, backward_terms_factor=100) == gradient(; max_terms)
-            counts = @countpaulis gradient(; max_terms=4^nq, backward_terms_factor=factor, keep_rel_dual=Inf)
+            @test gradient(; max_terms, max_backward_terms=max_terms) == gradient(; max_terms)
+            counts = @countpaulis gradient(; max_terms=4^nq, max_backward_terms=budget, keep_rel_dual=Inf)
             @test maximum(sweepcounts(counts, n_gates)[2]) <= 1.05 * budget
+            counts = @countpaulis gradient(; max_terms, max_backward_terms=4^nq, keep_rel_dual=Inf)
+            @test maximum(sweepcounts(counts, n_gates)[1]) <= 1.05 * max_terms < maximum(sweepcounts(counts, n_gates)[2])
         end
-
-        # an operator that the forward sweep truncates to nothing leaves a budget of one Pauli string, not of none
-        expec, grad = rewindgradient(rotations, VectorPauliSum(obs), rotation_params, overlapwithzero; min_abs_coeff=10.0, backward_terms_factor=factor)
-        @test expec == 0 && all(iszero, grad)
     end
 
     @testset "Rotation layers with a term budget in one pass" begin

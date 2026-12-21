@@ -6,7 +6,7 @@
 
 
 """
-    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, keep_rel_dual=0.03, backward_terms_factor=nothing, kwargs...)
+    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, keep_rel_dual=0.03, max_backward_terms=nothing, kwargs...)
 
 Compute `overlapfunc(propagate(circuit, psum, params; kwargs...))` together with its gradient with
 respect to `params`, in one paired forward and backward sweep costing O(length(circuit)) gate applications.
@@ -26,12 +26,9 @@ derivative of the expectation by its coefficient is, in absolute value, at least
 derivative over the Pauli strings of the propagated operator.
 With `keep_rel_dual=Inf`, the backward sweep truncates by the coefficients of the operator alone.
 The backward sweep undoes the gates on the truncated operator, which can leave it with more Pauli strings than the
-forward sweep ever held. `backward_terms_factor` gives the backward sweep a term budget of that multiple of the number
-of Pauli strings the forward sweep ended with, e.g. `backward_terms_factor=1.2` for 20% more, applied like `max_terms`:
-the Pauli strings that `keep_rel_dual` keeps are kept beyond the budget.
-If `max_terms` is passed as well, the backward sweep keeps to the smaller of the two budgets.
-The budget is off by default, and is not meant for circuits whose operator shrinks again before the end of the forward
-sweep, since it is measured from where that sweep ends.
+forward sweep ever held. `max_backward_terms` gives the backward sweep a term budget of its own, which takes the place
+of `max_terms` there and is applied like it: the Pauli strings that `keep_rel_dual` keeps are kept beyond the budget.
+Without it, the backward sweep keeps to the `max_terms` of the forward sweep, if one is passed.
 Returns `(expec, grad)`.
 
 This design is adapted from the publication ``Backpropagating Pauli Propagation'' by Lin et al. (arXiv:2607.15184).
@@ -51,7 +48,7 @@ function rewindgradient!(circuit, psum::AbstractPauliSum, params, overlapfunc; k
 end
 
 function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, params, overlapfunc; thread::Bool=true,
-    keep_rel_dual::Real=0.03, backward_terms_factor=nothing, customtruncfunc=nothing, kwargs...)
+    keep_rel_dual::Real=0.03, max_backward_terms=nothing, customtruncfunc=nothing, kwargs...)
     # check that the only parameterized gates are PauliRotations and layers of them
     @assert all(_isdifferentiable, circuit) "All parameterized gates must be PauliRotations or GateLayers of them."
     @assert all(_isrewindable, circuit) "Noise channels are not supported because they cannot be undone."
@@ -75,19 +72,11 @@ function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, 
         return expec, state.grad
     end
     keep = _KeepAbsDual(keep_rel_dual * max_abs_dual, customtruncfunc)
-    backward_kwargs = _backwardkwargs(length(forward_cache), backward_terms_factor; kwargs...)
+    # `max_backward_terms` is the `max_terms` of the backward sweep
+    backward_kwargs = isnothing(max_backward_terms) ? kwargs : (; kwargs..., max_terms=max_backward_terms)
     PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; thread, customtruncfunc=keep, backward_kwargs...)
 
     return expec, state.grad
-end
-
-# The keywords of the backward sweep. With a `backward_terms_factor`, its term budget is that multiple of the number of
-# Pauli strings the forward sweep ended with, or the `max_terms` of the forward sweep if that is smaller.
-_backwardkwargs(n_terms, ::Nothing; kwargs...) = kwargs
-function _backwardkwargs(n_terms, backward_terms_factor; max_terms=nothing, kwargs...)
-    # a budget of at least one Pauli string, which `topkabscoeff` asks for
-    budget = max(1, ceil(Int, backward_terms_factor * n_terms))
-    return (; kwargs..., max_terms=isnothing(max_terms) ? budget : min(max_terms, budget))
 end
 
 
