@@ -477,6 +477,122 @@ end
         end
     end
 
+    @testset "Rotation layers with a term budget" begin
+        nq = 8
+        layers = Gate[PauliRotationLayer(symbols, qinds) for _ in 1:4 for (symbols, qinds) in ((:X, 1:nq), ([:Z, :Z], staircasetopology(nq)))]
+        params = [fill(0.2 + 0.05 * k, length(layer.gates)) for (k, layer) in enumerate(layers)]
+        obs = PauliString(nq, [:Z, :Z], [4, 5])
+        max_terms = 40
+        @test length(propagate(layers, obs, params; min_abs_coeff=0.0)) > 2 * max_terms
+
+        for psum in (VectorPauliSum(obs), PauliSum(obs), MultiPauliSum(VectorPauliSum(obs), 4))
+            exact_expec, exact_grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0)
+
+            # a budget that the sum stays within changes nothing but the order in which the rotations of a layer add up,
+            # since it takes them one by one
+            expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms=4^nq)
+            @test expec ≈ exact_expec && all(isapprox(entry, exact_entry; atol=1e-12) for (entry, exact_entry) in zip(grad, exact_grad))
+
+            # and one that truncates is applied as `propagate` applies it, in both sweeps
+            expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms)
+            @test expec ≈ overlapwithzero(propagate(layers, psum, params; min_abs_coeff=0.0, max_terms))
+            @test expec != exact_expec
+            @test length(grad) == length(params) && all(entry -> all(isfinite, entry), grad)
+            @test any(entry -> any(!iszero, entry), grad)
+        end
+    end
+
+    @testset "Term budget of the backward sweep" begin
+        # A tilted-field circuit truncated by weight. Undone on the truncated operator, the backward sweep refills the
+        # Pauli strings within the weight, which are far more than the forward sweep ended with.
+        nq = 8
+        layers = Gate[]
+        rotations = Gate[]
+        for _ in 1:4
+            for (symbols, qinds) in ((:X, 1:nq), (:Z, 1:nq), ([:Z, :Z], staircasetopology(nq)))
+                push!(layers, PauliRotationLayer(symbols, qinds))
+                append!(rotations, [PauliRotation(symbols, collect(rotation_qinds)) for rotation_qinds in qinds])
+            end
+        end
+        layer_params = [fill(0.2 + 0.05 * k, length(layer.gates)) for (k, layer) in enumerate(layers)]
+        rotation_params = reduce(vcat, layer_params)
+        obs = PauliString(nq, [:Z, :Z], [4, 5])
+        truncation = (; min_abs_coeff=0.0, max_weight=3)
+
+        # the counts of the forward sweep, then of the backward sweep, after every gate
+        sweepcounts(counts, n_gates) = counts[1:n_gates], counts[n_gates+1:end]
+
+        sums = (VectorPauliSum(obs), PauliSum(obs), MultiPauliSum(VectorPauliSum(obs), 4))
+        for (circuit, params) in ((layers, layer_params), (rotations, rotation_params)), psum in sums
+            n_gates = length(circuit)
+            gradient(; kwargs...) = rewindgradient(circuit, psum, params, overlapwithzero; truncation..., kwargs...)
+
+            free_counts = @countpaulis free_result = gradient()
+            free_forward_counts, free_backward_counts = sweepcounts(free_counts, n_gates)
+            # a budget of 20% more Pauli strings than the forward sweep ends with
+            budget = ceil(Int, 1.2 * free_forward_counts[end])
+            # the budget alone, without the Pauli strings that the backward sweep keeps for their dual
+            counts = @countpaulis (expec, grad) = gradient(; max_backward_terms=budget, keep_rel_dual=Inf)
+            forward_counts, backward_counts = sweepcounts(counts, n_gates)
+
+            # the forward sweep is as without the budget
+            @test forward_counts == free_forward_counts && expec == free_result[1]
+
+            # the backward sweep outgrows the budget without it, and stays within it up to the tolerance of `max_terms` with it
+            @test maximum(free_backward_counts) > 2 * budget
+            @test maximum(backward_counts) <= 1.05 * budget
+            @test all(entry -> all(isfinite, entry), grad) && any(entry -> any(!iszero, entry), grad)
+
+            # the Pauli strings kept for their dual are kept beyond the budget, still short of the sweep without it, and
+            # bring the gradient closer to the one without it
+            kept_counts = @countpaulis (_, kept_grad) = gradient(; max_backward_terms=budget)
+            @test maximum(sweepcounts(kept_counts, n_gates)[2]) < maximum(free_backward_counts)
+            graderror(gradient) = sum(abs2, reduce(vcat, gradient) - reduce(vcat, free_result[2]))
+            @test graderror(kept_grad) < graderror(grad)
+
+            # a budget that the backward sweep stays within changes nothing
+            roomy_expec, roomy_grad = gradient(; max_backward_terms=4^nq)
+            @test roomy_expec == free_result[1]
+            @test reduce(vcat, roomy_grad) ≈ reduce(vcat, free_result[2]) rtol = 1e-12
+
+            # in the backward sweep it takes the place of `max_terms`, whether it is the smaller budget or the larger
+            max_terms = 200
+            @test gradient(; max_terms, max_backward_terms=max_terms) == gradient(; max_terms)
+            counts = @countpaulis gradient(; max_terms=4^nq, max_backward_terms=budget, keep_rel_dual=Inf)
+            @test maximum(sweepcounts(counts, n_gates)[2]) <= 1.05 * budget
+            counts = @countpaulis gradient(; max_terms, max_backward_terms=4^nq, keep_rel_dual=Inf)
+            @test maximum(sweepcounts(counts, n_gates)[1]) <= 1.05 * max_terms < maximum(sweepcounts(counts, n_gates)[2])
+        end
+    end
+
+    @testset "Rotation layers with a term budget in one pass" begin
+        nq = 8
+        rng = MersenneTwister(5)
+        layers = Gate[PauliRotationLayer(symbols, qinds) for _ in 1:2 for (symbols, qinds) in ((:X, 1:nq), ([:Z, :Z], bricklayertopology(nq)))]
+        params = [0.3 .+ 0.6 .* rand(rng, countparameters(layer)) for layer in layers]
+        # every Pauli string on the qubits, so that the sum and the budget are large enough for one pass in both sweeps
+        dense = VectorPauliSum(nq, collect(UInt16, 0:4^nq-1), randn(rng, 4^nq))
+        max_terms = 20000
+        @test PP._layerroute(layers[1], PP.wrapdual(PropagationCache(dense), overlapwithzero); max_terms) === PP._applyrotationlayer!
+
+        for psum in (dense, MultiPauliSum(dense, 4))
+            exact_expec, exact_grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0)
+
+            # a budget that the sum stays within changes nothing
+            expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms=2 * 4^nq)
+            @test expec ≈ exact_expec && all(isapprox(entry, exact_entry; atol=1e-12) for (entry, exact_entry) in zip(grad, exact_grad))
+
+            # and one that truncates is applied as `propagate` applies it in the forward sweep, and its gradient is about
+            # as close to the exact one as that of the rotations one by one with the same budget
+            expec, grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, max_terms)
+            @test expec ≈ overlapwithzero(propagate(layers, psum, params; min_abs_coeff=0.0, max_terms))
+            @test expec != exact_expec
+            _, onebyone_grad = rewindgradient(layers, psum, params, overlapwithzero; min_abs_coeff=0.0, min_rel_coeff=0.0, max_terms)
+            error(gradient) = sqrt(sum(sum(abs2, entry - exact_entry) for (entry, exact_entry) in zip(gradient, exact_grad)))
+            @test error(grad) <= 2 * error(onebyone_grad)
+        end
+    end
+
     @testset "Layer of rotations acting on different numbers of limbs" begin
         # above 128 qubits a rotation on at most two 64-bit limbs gets a rule for those limbs and one on more limbs a
         # rule for the whole Pauli string, so the rules of this layer have two types

@@ -6,7 +6,7 @@
 
 
 """
-    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, keep_rel_dual=0.03, kwargs...)
+    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, keep_rel_dual=0.03, max_backward_terms=nothing, kwargs...)
 
 Compute `overlapfunc(propagate(circuit, psum, params; kwargs...))` together with its gradient with
 respect to `params`, in one paired forward and backward sweep costing O(length(circuit)) gate applications.
@@ -17,12 +17,18 @@ Noise channels are not supported, frozen or not, because the backward sweep cann
 `overlapfunc` must be linear in the coefficients of the Pauli sum it is handed, e.g. any of
 `overlapwithzero`, `overlapwithplus`, `overlapwithcomputational`, `overlapwithmaxmixed`, or
 `overlapwithpaulisum`.
+`thread` does not reach `overlapfunc`: to turn off multithreading there as well, pass it to the overlap,
+e.g. `psum -> overlapwithpaulisum(rho, psum; thread=false)`.
 `kwargs` are passed on to `applymergetruncate!` in the forward sweep and the operator side of the
 backward sweep.
-The backward sweep keeps a Pauli string that `min_abs_coeff` or `min_rel_coeff` would drop as long as the derivative
-of the expectation by its coefficient is, in absolute value, at least `keep_rel_dual` times the largest such derivative
-over the Pauli strings of the propagated operator.
+The backward sweep keeps a Pauli string that `min_abs_coeff`, `min_rel_coeff` or `max_terms` would drop as long as the
+derivative of the expectation by its coefficient is, in absolute value, at least `keep_rel_dual` times the largest such
+derivative over the Pauli strings of the propagated operator.
 With `keep_rel_dual=Inf`, the backward sweep truncates by the coefficients of the operator alone.
+The backward sweep undoes the gates on the truncated operator, which can leave it with more Pauli strings than the
+forward sweep ever held. `max_backward_terms` gives the backward sweep a term budget of its own, which takes the place
+of `max_terms` there and is applied like it: the Pauli strings that `keep_rel_dual` keeps are kept beyond the budget.
+Without it, the backward sweep keeps to the `max_terms` of the forward sweep, if one is passed.
 Returns `(expec, grad)`.
 
 This design is adapted from the publication ``Backpropagating Pauli Propagation'' by Lin et al. (arXiv:2607.15184).
@@ -42,7 +48,7 @@ function rewindgradient!(circuit, psum::AbstractPauliSum, params, overlapfunc; k
 end
 
 function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, params, overlapfunc; thread::Bool=true,
-    keep_rel_dual::Real=0.03, customtruncfunc=nothing, kwargs...)
+    keep_rel_dual::Real=0.03, max_backward_terms=nothing, customtruncfunc=nothing, kwargs...)
     # check that the only parameterized gates are PauliRotations and layers of them
     @assert all(_isdifferentiable, circuit) "All parameterized gates must be PauliRotations or GateLayers of them."
     @assert all(_isrewindable, circuit) "Noise channels are not supported because they cannot be undone."
@@ -66,7 +72,9 @@ function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, 
         return expec, state.grad
     end
     keep = _KeepAbsDual(keep_rel_dual * max_abs_dual, customtruncfunc)
-    PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; thread, customtruncfunc=keep, kwargs...)
+    # `max_backward_terms` is the `max_terms` of the backward sweep
+    backward_kwargs = isnothing(max_backward_terms) ? kwargs : (; kwargs..., max_terms=max_backward_terms)
+    PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; thread, customtruncfunc=keep, backward_kwargs...)
 
     return expec, state.grad
 end
@@ -90,9 +98,9 @@ _isdifferentiable(layer::GateLayer) = all(_isdifferentiable, layer.gates)
 _zerogradient(params) = [zero(float(param)) for param in params]
 
 # The custom truncation of the backward sweep, which holds the user's customtruncfunc for the coefficient of the
-# operator. The truncation of coefficients that holds it keeps a Pauli string below its threshold, from `min_abs_coeff`
-# or `min_rel_coeff`, whose dual coefficient is at least `keep_abs_dual` in absolute value. `max_freq` and `max_sins`
-# truncate no number, and the coefficients of the operator are numbers.
+# operator. The truncation of coefficients that holds it keeps a Pauli string below its threshold, from `min_abs_coeff`,
+# `min_rel_coeff` or `max_terms`, whose dual coefficient is at least `keep_abs_dual` in absolute value. `max_freq` and
+# `max_sins` truncate no number, and the coefficients of the operator are numbers.
 struct _KeepAbsDual{D<:Real,F}
     keep_abs_dual::D
     customtruncfunc::F
@@ -151,14 +159,14 @@ end
 # Records the gradient of a GateLayer: the derivatives by the parameters of its rotations.
 # A layer that `applymergetruncate!` applies as rotations class by class is undone in one pass, which adds up the
 # gradients of its rotations, and any other layer has its gates undone one by one.
-function _undostep!(layer::GateLayer, state::_BackwardSweepState, params; min_rel_coeff=nothing, kwargs...)
-    undo! = if _layerroute(layer, state.cache, min_rel_coeff) === _applyrotationlayer!
+function _undostep!(layer::GateLayer, state::_BackwardSweepState, params; kwargs...)
+    undo! = if _layerroute(layer, state.cache; kwargs...) === _applyrotationlayer!
         _undolayer!
     else
         _undogatesonebyone!
     end
     # past a barrier to inference, so that a layer compiles only the way it is undone
-    rotation_grads = Base.inferencebarrier(undo!)(layer, state.cache, params; min_rel_coeff, kwargs...)
+    rotation_grads = Base.inferencebarrier(undo!)(layer, state.cache, params; kwargs...)
 
     state.param_idx += 1
     state.grad[state.param_idx] = _layergradient(params, rotation_grads)
@@ -393,12 +401,18 @@ end
 # its coefficients, and returns the gradient of every parametrized rotation: what the pairs of Pauli strings that a
 # rotation mixes contribute, recorded by the rules the rotations are applied through and added up over the classes.
 function _undolayer!(layer::GateLayer, cache, params; min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf,
-    max_sins::Real=Inf, min_rel_coeff=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
+    max_sins::Real=Inf, min_rel_coeff=nothing, max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
 
-    truncfunc = buildtruncfunc(cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
     rotations, angles = _rotationsandangles(layer, params)
     rotation_grads = zeros(length(rotations))
     plan = _preparelayer(rotations, angles, cache)
+    pass_min_abs_coeff = if isnothing(max_terms)
+        min_abs_coeff
+    else
+        _budgetthreshold(plan, cache, max_terms; min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread)
+    end
+    truncfunc = buildtruncfunc(cache;
+        min_abs_coeff=pass_min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
     TT = paulitype(cache)
     CT = coefftype(cache)
     workspace = PropagationBase._takeworkspace(TT, CT, GradientScratch{TT,CT,eltype(plan.rules)})
@@ -406,6 +420,9 @@ function _undolayer!(layer::GateLayer, cache, params; min_abs_coeff::Real=1e-10,
         _undopass!(cache, plan, truncfunc, workspace, rotation_grads; thread)
     finally
         PropagationBase._putbackworkspace!(workspace)
+    end
+    if !isnothing(max_terms)
+        truncate!(cache; min_abs_coeff, max_terms, customtruncfunc, thread)
     end
     is_parametrized = [isparametrized(gate) for gate in layer.gates]
     return rotation_grads[is_parametrized]
