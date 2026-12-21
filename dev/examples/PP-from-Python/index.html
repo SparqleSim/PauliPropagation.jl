@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Using PauliPropagation.jl from Python · PauliPropagation.jl</title><meta name="title" content="Using PauliPropagation.jl from Python · PauliPropagation.jl"/><meta property="og:title" content="Using PauliPropagation.jl from Python · PauliPropagation.jl"/><meta property="twitter:title" content="Using PauliPropagation.jl from Python · PauliPropagation.jl"/><meta name="description" content="Documentation for PauliPropagation.jl."/><meta property="og:description" content="Documentation for PauliPropagation.jl."/><meta property="twitter:description" content="Documentation for PauliPropagation.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/favicon.ico" rel="icon" type="image/x-icon"/><link href="../../assets/custom.css" rel="stylesheet" type="text/css"/></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="PauliPropagation.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">PauliPropagation.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Examples</span><ul><li><a class="tocitem" href="../1-basic-example/">1. Basic Example Notebook</a></li><li><a class="tocitem" href="../2-datatypes/">2. Explaining our Data Types</a></li><li><a class="tocitem" href="../3-utility-example/">3. Utility Example</a></li><li><a class="tocitem" href="../4-pauli-transfer-matrix/">4. Pauli Transfer Matrix</a></li><li><a class="tocitem" href="../5-custom-gates/">5. How to Define Custom Gates</a></li><li><a class="tocitem" href="../6-numerical-certificate/">6. Numerical Certificates</a></li><li><a class="tocitem" href="../7-custom-pathproperties/">7. Record custom path properties</a></li><li><a class="tocitem" href="../8-automatic-differentiation/">8. An example of Automatic Differentiation</a></li><li><a class="tocitem" href="../9-advanced-custom-gates/">9. Advanced - How to Define Custom Gates</a></li><li><a class="tocitem" href="../advanced_performance/">Advanced Performance</a></li><li><a class="tocitem" href="../mcpropagate/">Monte Carlo Propagation</a></li><li><a class="tocitem" href="../ex_ttfi_op_evolution/">Operator evolution Tilted Transverse Field Ising model</a></li><li><a class="tocitem" href="../imaginary-time-evolution/">Imaginary Time Evolution</a></li><li><a class="tocitem" href="../introduction-example-error-mitigation/">Error Mitigation using Pauli Propagation</a></li><li><a class="tocitem" href="../circuit_compression_example/">Circuit compression</a></li><li class="is-active"><a class="tocitem" href>Using PauliPropagation.jl from Python</a><ul class="internal"><li><a class="tocitem" href="#What-is-JuliaCall?"><span>What is JuliaCall?</span></a></li><li><a class="tocitem" href="#Setting-Up"><span>Setting Up</span></a></li><li><a class="tocitem" href="#A-Note-on-juliacall-Installation-and-Environments"><span>A Note on <code>juliacall</code> Installation and Environments</span></a></li><li><a class="tocitem" href="#Setting-Up-the-Python-Julia-Bridge"><span>Setting Up the Python-Julia Bridge</span></a></li><li><a class="tocitem" href="#Using-Julia-Through-Python"><span>Using Julia Through Python</span></a></li><li><a class="tocitem" href="#Understanding-Pauli-Strings-and-Operators"><span>Understanding Pauli Strings and Operators</span></a></li><li><a class="tocitem" href="#Working-with-Data-Between-Python-and-Julia."><span>Working with Data Between Python and Julia.</span></a></li><li><a class="tocitem" href="#Basic-Example:-Propagating-an-Observable-Through-a-Quantum-Circuit"><span>Basic Example: Propagating an Observable Through a Quantum Circuit</span></a></li><li><a class="tocitem" href="#Understanding-Propagation:"><span>Understanding Propagation:</span></a></li><li><a class="tocitem" href="#Simulating-Quantum-Dynamics"><span>Simulating Quantum Dynamics</span></a></li><li><a class="tocitem" href="#Comparing-Truncation-Effects"><span>Comparing Truncation Effects</span></a></li><li><a class="tocitem" href="#Summary"><span>Summary</span></a></li></ul></li><li><a class="tocitem" href="../PP-Surrogate/">The Pauli Propagation Surrogate</a></li><li><a class="tocitem" href="../Symmetry-PP/">Adding Symmetry to Pauli Propagation</a></li><li><a class="tocitem" href="../visualization_example/">Pauli Evolution Visualization Examples</a></li></ul></li><li><span class="tocitem">API</span><ul><li><a class="tocitem" href="../../api/PauliDataTypes/">Data Types</a></li><li><a class="tocitem" href="../../api/Primitives/">Primitives</a></li><li><a class="tocitem" href="../../api/PauliAlgebra/">Pauli Algebra</a></li><li><a class="tocitem" href="../../api/Gates/">Gates</a></li><li><a class="tocitem" href="../../api/Circuits/">Circuits</a></li><li><a class="tocitem" href="../../api/Propagation/">Propagation</a></li><li><a class="tocitem" href="../../api/MonteCarlo/">Monte Carlo</a></li><li><a class="tocitem" href="../../api/StateOverlap/">State Overlap</a></li><li><a class="tocitem" href="../../api/Gradients/">Gradients</a></li><li><a class="tocitem" href="../../api/PathProperties/">Path Properties</a></li><li><a class="tocitem" href="../../api/PauliTransferMatrix/">Pauli Transfer Matrix</a></li><li><a class="tocitem" href="../../api/Surrogate/">Surrogate</a></li><li><a class="tocitem" href="../../api/Symmetry/">Symmetry</a></li><li><a class="tocitem" href="../../api/NumericalCertificates/">Numerical Certificates</a></li><li><a class="tocitem" href="../../api/Truncations/">Truncations</a></li></ul></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Examples</a></li><li class="is-active"><a href>Using PauliPropagation.jl from Python</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Using PauliPropagation.jl from Python</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/SparqleSim/PauliPropagation.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/SparqleSim/PauliPropagation.jl/blob/main/docs/src/examples/PP-from-Python.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Using-PauliPropagation.jl-from-Python"><a class="docs-heading-anchor" href="#Using-PauliPropagation.jl-from-Python">Using PauliPropagation.jl from Python</a><a id="Using-PauliPropagation.jl-from-Python-1"></a><a class="docs-heading-anchor-permalink" href="#Using-PauliPropagation.jl-from-Python" title="Permalink"></a></h1><p>This notebook shows how to use the Julia package <code>PauliPropagation.jl</code> from Python. If you&#39;re more comfortable with Python but want to use this Julia package for quantum simulations, this approach works pretty well, but you will still have to learn how our functions and types work.</p><p><strong>Important Note:</strong> The main purpose of this notebook is not to get you aquainted with our library. For that, please check out the notebook <code>1-basic-example</code>. It should be possible for you to read only knowing Python. Then come back and learn here how to use the library through Python. </p><h2 id="What-is-JuliaCall?"><a class="docs-heading-anchor" href="#What-is-JuliaCall?">What is JuliaCall?</a><a id="What-is-JuliaCall?-1"></a><a class="docs-heading-anchor-permalink" href="#What-is-JuliaCall?" title="Permalink"></a></h2><p>JuliaCall is just a Python package that lets you call Julia code from Python. It is pretty handy because:</p><ul><li>You can use Julia&#39;s fast code without leaving Python</li><li>You can call Julia functions almost like they are Python functions</li><li>It handles converting data between the languages for you (often automatically!)</li></ul><p>This is great because you can keep working in Python but still use the special features of PauliPropagation.jl when you need them.</p><p>For more information on <code>juliacall</code>, check out <a href="https://juliapy.github.io/PythonCall.jl/stable/juliacall/">this page</a>.</p><h2 id="Setting-Up"><a class="docs-heading-anchor" href="#Setting-Up">Setting Up</a><a id="Setting-Up-1"></a><a class="docs-heading-anchor-permalink" href="#Setting-Up" title="Permalink"></a></h2><p>First we need to load juliacall and set up the connection to Julia.</p><p>When running this for the first time, it might take a while as Julia gets set up.</p><pre><code class="language-julia hljs"># This installs into the global Python environment.
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Using PauliPropagation.jl from Python · PauliPropagation.jl</title><meta name="title" content="Using PauliPropagation.jl from Python · PauliPropagation.jl"/><meta property="og:title" content="Using PauliPropagation.jl from Python · PauliPropagation.jl"/><meta property="twitter:title" content="Using PauliPropagation.jl from Python · PauliPropagation.jl"/><meta name="description" content="Documentation for PauliPropagation.jl."/><meta property="og:description" content="Documentation for PauliPropagation.jl."/><meta property="twitter:description" content="Documentation for PauliPropagation.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/favicon.ico" rel="icon" type="image/x-icon"/><link href="../../assets/custom.css" rel="stylesheet" type="text/css"/></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="PauliPropagation.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">PauliPropagation.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Examples</span><ul><li><a class="tocitem" href="../1-basic-example/">1. Basic Example Notebook</a></li><li><a class="tocitem" href="../2-datatypes/">2. Explaining our Data Types</a></li><li><a class="tocitem" href="../3-utility-example/">3. Utility Example</a></li><li><a class="tocitem" href="../4-pauli-transfer-matrix/">4. Pauli Transfer Matrix</a></li><li><a class="tocitem" href="../5-custom-gates/">5. How to Define Custom Gates</a></li><li><a class="tocitem" href="../6-numerical-certificate/">6. Numerical Certificates</a></li><li><a class="tocitem" href="../7-custom-pathproperties/">7. Record custom path properties</a></li><li><a class="tocitem" href="../8-automatic-differentiation/">8. An example of Automatic Differentiation</a></li><li><a class="tocitem" href="../9-advanced-custom-gates/">9. Advanced - How to Define Custom Gates</a></li><li><a class="tocitem" href="../advanced_performance/">Advanced Performance</a></li><li><a class="tocitem" href="../mcpropagate/">Monte Carlo Propagation</a></li><li><a class="tocitem" href="../ex_ttfi_op_evolution/">Operator evolution Tilted Transverse Field Ising model</a></li><li><a class="tocitem" href="../imaginary-time-evolution/">Imaginary Time Evolution</a></li><li><a class="tocitem" href="../introduction-example-error-mitigation/">Error Mitigation using Pauli Propagation</a></li><li><a class="tocitem" href="../circuit_compression_example/">Circuit compression</a></li><li class="is-active"><a class="tocitem" href>Using PauliPropagation.jl from Python</a><ul class="internal"><li><a class="tocitem" href="#What-is-JuliaCall?"><span>What is JuliaCall?</span></a></li><li><a class="tocitem" href="#Setting-Up"><span>Setting Up</span></a></li><li><a class="tocitem" href="#A-Note-on-juliacall-Installation-and-Environments"><span>A Note on <code>juliacall</code> Installation and Environments</span></a></li><li><a class="tocitem" href="#Setting-Up-the-Python-Julia-Bridge"><span>Setting Up the Python-Julia Bridge</span></a></li><li><a class="tocitem" href="#Using-Julia-Through-Python"><span>Using Julia Through Python</span></a></li><li><a class="tocitem" href="#Understanding-Pauli-Strings-and-Operators"><span>Understanding Pauli Strings and Operators</span></a></li><li><a class="tocitem" href="#Working-with-Data-Between-Python-and-Julia."><span>Working with Data Between Python and Julia.</span></a></li><li><a class="tocitem" href="#Basic-Example:-Propagating-an-Observable-Through-a-Quantum-Circuit"><span>Basic Example: Propagating an Observable Through a Quantum Circuit</span></a></li><li><a class="tocitem" href="#Understanding-Propagation:"><span>Understanding Propagation:</span></a></li><li><a class="tocitem" href="#Simulating-Quantum-Dynamics"><span>Simulating Quantum Dynamics</span></a></li><li><a class="tocitem" href="#Comparing-Truncation-Effects"><span>Comparing Truncation Effects</span></a></li><li><a class="tocitem" href="#Summary"><span>Summary</span></a></li></ul></li><li><a class="tocitem" href="../PP-Surrogate/">The Pauli Propagation Surrogate</a></li><li><a class="tocitem" href="../Symmetry-PP/">Adding Symmetry to Pauli Propagation</a></li><li><a class="tocitem" href="../visualization_example/">Pauli Evolution Visualization Examples</a></li></ul></li><li><span class="tocitem">API</span><ul><li><a class="tocitem" href="../../api/PauliDataTypes/">Data Types</a></li><li><a class="tocitem" href="../../api/Primitives/">Primitives</a></li><li><a class="tocitem" href="../../api/PauliAlgebra/">Pauli Algebra</a></li><li><a class="tocitem" href="../../api/Gates/">Gates</a></li><li><a class="tocitem" href="../../api/Circuits/">Circuits</a></li><li><a class="tocitem" href="../../api/Propagation/">Propagation</a></li><li><a class="tocitem" href="../../api/MonteCarlo/">Monte Carlo</a></li><li><a class="tocitem" href="../../api/StateOverlap/">State Overlap</a></li><li><a class="tocitem" href="../../api/Gradients/">Gradients</a></li><li><a class="tocitem" href="../../api/PathProperties/">Path Properties</a></li><li><a class="tocitem" href="../../api/PauliTransferMatrix/">Pauli Transfer Matrix</a></li><li><a class="tocitem" href="../../api/Surrogate/">Surrogate</a></li><li><a class="tocitem" href="../../api/Symmetry/">Symmetry</a></li><li><a class="tocitem" href="../../api/NumericalCertificates/">Numerical Certificates</a></li><li><a class="tocitem" href="../../api/Truncations/">Truncations</a></li></ul></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Examples</a></li><li class="is-active"><a href>Using PauliPropagation.jl from Python</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Using PauliPropagation.jl from Python</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/SparqleSim/PauliPropagation.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/SparqleSim/PauliPropagation.jl/blob/main/docs/src/examples/PP-from-Python.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Using-PauliPropagation.jl-from-Python"><a class="docs-heading-anchor" href="#Using-PauliPropagation.jl-from-Python">Using PauliPropagation.jl from Python</a><a id="Using-PauliPropagation.jl-from-Python-1"></a><a class="docs-heading-anchor-permalink" href="#Using-PauliPropagation.jl-from-Python" title="Permalink"></a></h1><p>This notebook shows how to use the Julia package <code>PauliPropagation.jl</code> from Python. If you&#39;re more comfortable with Python but want to use this Julia package for quantum simulations, this approach works pretty well, but you will still have to learn how our functions and types work.</p><p><strong>Important Note:</strong> The main purpose of this notebook is not to get you aquainted with our library. For that, please check out the notebook <code>1-basic-example</code>. It should be possible for you to read only knowing Python. Then come back and learn here how to use the library through Python. </p><h2 id="What-is-JuliaCall?"><a class="docs-heading-anchor" href="#What-is-JuliaCall?">What is JuliaCall?</a><a id="What-is-JuliaCall?-1"></a><a class="docs-heading-anchor-permalink" href="#What-is-JuliaCall?" title="Permalink"></a></h2><p>JuliaCall is just a Python package that lets you call Julia code from Python. It is pretty handy because:</p><ul><li>You can use Julia&#39;s fast code without leaving Python</li><li>You can call Julia functions almost like they are Python functions</li><li>It handles converting data between the languages for you (often automatically!)</li></ul><p>This is great because you can keep working in Python but still use the special features of PauliPropagation.jl when you need them.</p><p>For more information on <code>juliacall</code>, check out <a href="https://juliapy.github.io/PythonCall.jl/stable/juliacall/">this page</a>.</p><h2 id="Setting-Up"><a class="docs-heading-anchor" href="#Setting-Up">Setting Up</a><a id="Setting-Up-1"></a><a class="docs-heading-anchor-permalink" href="#Setting-Up" title="Permalink"></a></h2><p>First we need to load juliacall and set up the connection to Julia.</p><p>When running this for the first time, it might take a while as Julia gets set up.</p><pre><code class="language-julia hljs"># This installs into the global Python environment.
 !pip install juliacall numpy matplotlib
 
 # We&#39;ll also need numpy and matplotlib for our Python data manipulation and visualization
@@ -11,6 +11,8 @@ import matplotlib.pyplot as plt</code></pre><pre><code class="nohighlight hljs">
 
 
 Collecting numpy
+
+
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 
 
@@ -19,42 +21,46 @@ Collecting matplotlib
 
 
 Collecting juliapkg&lt;0.2,&gt;=0.1.27 (from juliacall)
-  Downloading juliapkg-0.1.27-py3-none-any.whl.metadata (7.4 kB)
 
 
-Collecting filelock&lt;4.0,&gt;=3.16 (from juliapkg&lt;0.2,&gt;=0.1.27-&gt;juliacall)
-  Downloading filelock-3.32.7-py3-none-any.whl.metadata (2.0 kB)
+  Downloading juliapkg-0.1.28-py3-none-any.whl.metadata (7.9 kB)
+
+
+Collecting filelock&lt;5.0,&gt;=3.16 (from juliapkg&lt;0.2,&gt;=0.1.27-&gt;juliacall)
+
+
+  Downloading filelock-4.7.0-py3-none-any.whl.metadata (2.3 kB)
 
 
 Collecting semver&lt;4.0,&gt;=3.0 (from juliapkg&lt;0.2,&gt;=0.1.27-&gt;juliacall)
-  Downloading semver-3.1.0-py3-none-any.whl.metadata (6.9 kB)
+  Downloading semver-3.2.2-py3-none-any.whl.metadata (5.1 kB)
 
 
 Collecting tomli&lt;3.0,&gt;=2.0 (from juliapkg&lt;0.2,&gt;=0.1.27-&gt;juliacall)
+
+
   Downloading tomli-2.5.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (10 kB)
 
 
 Collecting tomlkit&lt;0.16,&gt;=0.13.3 (from juliapkg&lt;0.2,&gt;=0.1.27-&gt;juliacall)
-  Downloading tomlkit-0.15.2-py3-none-any.whl.metadata (3.4 kB)
+  Downloading tomlkit-0.15.3-py3-none-any.whl.metadata (3.4 kB)
 
 
 Collecting contourpy&gt;=1.0.1 (from matplotlib)
-
-
   Downloading contourpy-1.3.3-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (5.5 kB)
+
+
 Collecting cycler&gt;=0.10 (from matplotlib)
   Downloading cycler-0.12.1-py3-none-any.whl.metadata (3.8 kB)
 
 
 Collecting fonttools&gt;=4.28.2 (from matplotlib)
-  Downloading fonttools-4.67.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (137 kB)
+  Downloading fonttools-4.69.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (147 kB)
 
 
 Collecting kiwisolver&gt;=1.3.1 (from matplotlib)
   Downloading kiwisolver-1.5.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (5.2 kB)
-
-
-Requirement already satisfied: packaging&gt;=20.0 in /opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages (from matplotlib) (26.3)
+Requirement already satisfied: packaging&gt;=20.0 in /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages (from matplotlib) (26.4)
 
 
 Collecting pillow&gt;=9 (from matplotlib)
@@ -62,88 +68,67 @@ Collecting pillow&gt;=9 (from matplotlib)
 
 
 Collecting pyparsing&gt;=3 (from matplotlib)
-  Downloading pyparsing-3.3.3-py3-none-any.whl.metadata (5.9 kB)
-Requirement already satisfied: python-dateutil&gt;=2.7 in /opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages (from matplotlib) (3.0.0)
-Requirement already satisfied: six&gt;=1.6 in /opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages (from python-dateutil&gt;=2.7-&gt;matplotlib) (1.17.0)
-Requirement already satisfied: tzdata in /opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages (from python-dateutil&gt;=2.7-&gt;matplotlib) (2026.5)
+  Downloading pyparsing-3.3.4-py3-none-any.whl.metadata (5.8 kB)
+Requirement already satisfied: python-dateutil&gt;=2.7 in /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages (from matplotlib) (4.0.0)
+Requirement already satisfied: tzdata in /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages (from python-dateutil&gt;=2.7-&gt;matplotlib) (2026.6)
+
+
 Downloading juliacall-0.9.37-py3-none-any.whl (12 kB)
+Downloading juliapkg-0.1.28-py3-none-any.whl (23 kB)
+Downloading filelock-4.7.0-py3-none-any.whl (250 kB)
 
 
-Downloading juliapkg-0.1.27-py3-none-any.whl (23 kB)
-Downloading filelock-3.32.7-py3-none-any.whl (100 kB)
+Downloading semver-3.2.2-py3-none-any.whl (20 kB)
 
 
-Downloading semver-3.1.0-py3-none-any.whl (18 kB)
 Downloading tomli-2.5.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (276 kB)
 
 
-Downloading tomlkit-0.15.2-py3-none-any.whl (52 kB)
+Downloading tomlkit-0.15.3-py3-none-any.whl (55 kB)
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
 [?25l   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/16.9 MB[0m [31m?[0m eta [36m-:--:--[0m
 
-[2K   [91m━━━━━━━━[0m[91m╸[0m[90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m3.7/16.9 MB[0m [31m19.6 MB/s[0m eta [36m0:00:01[0m
+[2K   [91m━━━━━━━━━[0m[90m╺[0m[90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m3.9/16.9 MB[0m [31m21.1 MB/s[0m eta [36m0:00:01[0m
 
-[2K   [91m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m[91m╸[0m[90m━━━━━[0m [32m14.7/16.9 MB[0m [31m37.7 MB/s[0m eta [36m0:00:01[0m
+[2K   [91m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m[91m╸[0m[90m━━━━[0m [32m15.2/16.9 MB[0m [31m39.7 MB/s[0m eta [36m0:00:01[0m
 
-[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m16.9/16.9 MB[0m [31m32.6 MB/s[0m  [33m0:00:00[0m
-[?25hDownloading matplotlib-3.11.2-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (9.9 MB)
+[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m16.9/16.9 MB[0m [31m34.2 MB/s[0m  [33m0:00:00[0m
+[?25h
+
+Downloading matplotlib-3.11.2-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (9.9 MB)
 [?25l   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/9.9 MB[0m [31m?[0m eta [36m-:--:--[0m
 
-[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m9.9/9.9 MB[0m [31m70.7 MB/s[0m  [33m0:00:00[0m
+[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m9.9/9.9 MB[0m [31m67.9 MB/s[0m  [33m0:00:00[0m
 [?25hDownloading contourpy-1.3.3-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (355 kB)
 Downloading cycler-0.12.1-py3-none-any.whl (8.3 kB)
 
 
-Downloading fonttools-4.67.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (5.5 MB)
-[?25l   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/5.5 MB[0m [31m?[0m eta [36m-:--:--[0m
+Downloading fonttools-4.69.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (6.8 MB)
+[?25l   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/6.8 MB[0m [31m?[0m eta [36m-:--:--[0m
 
-[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m5.5/5.5 MB[0m [31m90.2 MB/s[0m  [33m0:00:00[0m
+[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m6.8/6.8 MB[0m [31m89.5 MB/s[0m  [33m0:00:00[0m
 [?25hDownloading kiwisolver-1.5.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (1.4 MB)
-[?25l   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/1.4 MB[0m [31m?[0m eta [36m-:--:--[0m
+[?25l
 
-[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m1.4/1.4 MB[0m [31m152.8 MB/s[0m  [33m0:00:00[0m
+   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/1.4 MB[0m [31m?[0m eta [36m-:--:--[0m[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m1.4/1.4 MB[0m [31m74.1 MB/s[0m  [33m0:00:00[0m
 [?25hDownloading pillow-13.0.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (7.1 MB)
 [?25l   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m0.0/7.1 MB[0m [31m?[0m eta [36m-:--:--[0m
 
-[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m7.1/7.1 MB[0m [31m88.9 MB/s[0m  [33m0:00:00[0m
-
-
-[?25hDownloading pyparsing-3.3.3-py3-none-any.whl (126 kB)
+[2K   [90m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [32m7.1/7.1 MB[0m [31m88.8 MB/s[0m  [33m0:00:00[0m
+[?25hDownloading pyparsing-3.3.4-py3-none-any.whl (124 kB)
 
 
 Installing collected packages: tomlkit, tomli, semver, pyparsing, pillow, numpy, kiwisolver, fonttools, filelock, cycler, juliapkg, contourpy, matplotlib, juliacall
 [?25l
 
-
 [?25h
-Successfully installed contourpy-1.3.3 cycler-0.12.1 filelock-3.32.7 fonttools-4.67.0 juliacall-0.9.37 juliapkg-0.1.27 kiwisolver-1.5.1 matplotlib-3.11.2 numpy-2.4.6 pillow-13.0.0 pyparsing-3.3.3 semver-3.1.0 tomli-2.5.0 tomlkit-0.15.2
-
-[1m[[0m[34;49mnotice[0m[1;39;49m][0m[39;49m A new release of pip is available: [0m[31;49m26.2.1[0m[39;49m -&gt; [0m[32;49m26.2.2[0m
-[1m[[0m[34;49mnotice[0m[1;39;49m][0m[39;49m To update, run: [0m[32;49mpip install --upgrade pip[0m</code></pre><h2 id="A-Note-on-juliacall-Installation-and-Environments"><a class="docs-heading-anchor" href="#A-Note-on-juliacall-Installation-and-Environments">A Note on <code>juliacall</code> Installation and Environments</a><a id="A-Note-on-juliacall-Installation-and-Environments-1"></a><a class="docs-heading-anchor-permalink" href="#A-Note-on-juliacall-Installation-and-Environments" title="Permalink"></a></h2><p><strong>About Jupyter kernels:</strong> When you <code>pip install juliacall</code>, it will be installed into your global Python environment, not necessarily the environment that your Jupyter kernel is running in. If you want to use juliacall in an existing Jupyter kernel, just install the juliacall package into that kernel&#39;s Python environment with <code>pip install juliacall</code> as you usually would inside your environment. There&#39;s no need to create a separate kernel - juliacall will use the Julia instance it manages from your current Python process.</p><p><code>juliacall</code> then manages its own Julia environment. By default, it will install a suitable version of Julia if one is not found, or you can configure it to use an existing Julia installation. Julia packages required by <code>juliacall</code> or by the Julia code you run (like <code>PauliPropagation.jl</code> here) are typically installed within this <code>juliacall</code>-managed Julia environment.</p><p>So, while <code>juliacall</code> (the Python package) lives in your Python kernel&#39;s environment, the Julia operations themselves run in a separate Julia process and environment orchestrated by <code>juliacall</code>.</p><h2 id="Setting-Up-the-Python-Julia-Bridge"><a class="docs-heading-anchor" href="#Setting-Up-the-Python-Julia-Bridge">Setting Up the Python-Julia Bridge</a><a id="Setting-Up-the-Python-Julia-Bridge-1"></a><a class="docs-heading-anchor-permalink" href="#Setting-Up-the-Python-Julia-Bridge" title="Permalink"></a></h2><p>To use Julia from Python, we first need to import and initialize the <code>juliacall</code> library. This will:</p><ol><li>Start a Julia process in the background</li><li>Give us access to Julia&#39;s functionality through the <code>Main</code> object</li><li>Allow us to execute Julia code directly from Python</li></ol><p>When using <code>juliacall</code> for the first time on a system, it might take a few minutes to set up the Julia environment.</p><pre><code class="language-julia hljs"># This part can be annoying the first time - be patient!
+Successfully installed contourpy-1.3.3 cycler-0.12.1 filelock-4.7.0 fonttools-4.69.1 juliacall-0.9.37 juliapkg-0.1.28 kiwisolver-1.5.1 matplotlib-3.11.2 numpy-2.4.6 pillow-13.0.0 pyparsing-3.3.4 semver-3.2.2 tomli-2.5.0 tomlkit-0.15.3</code></pre><h2 id="A-Note-on-juliacall-Installation-and-Environments"><a class="docs-heading-anchor" href="#A-Note-on-juliacall-Installation-and-Environments">A Note on <code>juliacall</code> Installation and Environments</a><a id="A-Note-on-juliacall-Installation-and-Environments-1"></a><a class="docs-heading-anchor-permalink" href="#A-Note-on-juliacall-Installation-and-Environments" title="Permalink"></a></h2><p><strong>About Jupyter kernels:</strong> When you <code>pip install juliacall</code>, it will be installed into your global Python environment, not necessarily the environment that your Jupyter kernel is running in. If you want to use juliacall in an existing Jupyter kernel, just install the juliacall package into that kernel&#39;s Python environment with <code>pip install juliacall</code> as you usually would inside your environment. There&#39;s no need to create a separate kernel - juliacall will use the Julia instance it manages from your current Python process.</p><p><code>juliacall</code> then manages its own Julia environment. By default, it will install a suitable version of Julia if one is not found, or you can configure it to use an existing Julia installation. Julia packages required by <code>juliacall</code> or by the Julia code you run (like <code>PauliPropagation.jl</code> here) are typically installed within this <code>juliacall</code>-managed Julia environment.</p><p>So, while <code>juliacall</code> (the Python package) lives in your Python kernel&#39;s environment, the Julia operations themselves run in a separate Julia process and environment orchestrated by <code>juliacall</code>.</p><h2 id="Setting-Up-the-Python-Julia-Bridge"><a class="docs-heading-anchor" href="#Setting-Up-the-Python-Julia-Bridge">Setting Up the Python-Julia Bridge</a><a id="Setting-Up-the-Python-Julia-Bridge-1"></a><a class="docs-heading-anchor-permalink" href="#Setting-Up-the-Python-Julia-Bridge" title="Permalink"></a></h2><p>To use Julia from Python, we first need to import and initialize the <code>juliacall</code> library. This will:</p><ol><li>Start a Julia process in the background</li><li>Give us access to Julia&#39;s functionality through the <code>Main</code> object</li><li>Allow us to execute Julia code directly from Python</li></ol><p>When using <code>juliacall</code> for the first time on a system, it might take a few minutes to set up the Julia environment.</p><pre><code class="language-julia hljs"># This part can be annoying the first time - be patient!
 from juliacall import Main as jl
 
-print(&quot;Julia version:&quot;, jl.VERSION)</code></pre><pre><code class="nohighlight hljs">[juliapkg] Found dependencies: /opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages/juliapkg/juliapkg.json
-[juliapkg] Found dependencies: /opt/hostedtoolcache/Python/3.11.17/x64/lib/python3.11/site-packages/juliacall/juliapkg.json
-[juliapkg] Locating Julia 1.10.3 - 1.11
-[juliapkg] WARNING: You have Julia 1.13.2 installed but 1.10.3 - 1.11 is required.
-[juliapkg]   It is recommended that you upgrade Julia or install JuliaUp.
-[juliapkg] Querying Julia versions from https://julialang-s3.julialang.org/bin/versions.json
-
-
-[juliapkg] WARNING: About to install Julia 1.11.9 to /home/runner/.julia/environments/pyjuliapkg/pyjuliapkg/install.
-[juliapkg]   If you use juliapkg in more than one environment, you are likely to
-[juliapkg]   have Julia installed in multiple locations. It is recommended to
-[juliapkg]   install JuliaUp (https://github.com/JuliaLang/juliaup) or Julia
-[juliapkg]   (https://julialang.org/downloads) yourself.
-[juliapkg] Downloading Julia from https://julialang-s3.julialang.org/bin/linux/x64/1.11/julia-1.11.9-linux-x86_64.tar.gz
-
-
-             download complete
-[juliapkg] Verifying download
-[juliapkg] Installing Julia 1.11.9 to /home/runner/.julia/environments/pyjuliapkg/pyjuliapkg/install
-
-
-[juliapkg] Using Julia 1.11.9 at /home/runner/.julia/environments/pyjuliapkg/pyjuliapkg/install/bin/julia
+print(&quot;Julia version:&quot;, jl.VERSION)</code></pre><pre><code class="nohighlight hljs">[juliapkg] Found dependencies: /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/juliacall/juliapkg.json
+[juliapkg] Found dependencies: /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/juliapkg/juliapkg.json
+[juliapkg] Locating Julia ^1.10.3
+[juliapkg] Using Julia 1.13.5 at /opt/hostedtoolcache/julia/1.13.5/x64/bin/julia
 [juliapkg] Finding libjulia and bindir:
            | using Libdl
            | print(abspath(Libdl.dlpath(&quot;libjulia&quot;)), &#39;\0&#39;, Sys.BINDIR)
@@ -157,7 +142,7 @@ print(&quot;Julia version:&quot;, jl.VERSION)</code></pre><pre><code class="nohi
            | 
            | [compat]
            | PythonCall = &quot;=0.9.37&quot;
-           | OpenSSL_jll = &quot;~3.0&quot;
+           | OpenSSL_jll = &quot;3.0.0 - 3.5&quot;
            | 
            | [preferences]
 [juliapkg] Installing packages:
@@ -171,76 +156,141 @@ print(&quot;Julia version:&quot;, jl.VERSION)</code></pre><pre><code class="nohi
            | Pkg.precompile()
 
 
-    Updating registry at `~/.julia/registries/General.toml`
+[32m[1m    Updating[22m[39m registry at `~/.julia/registries/General.toml`
+[32m[1m   Resolving[22m[39m package versions...
 
 
-   Resolving package versions...
+[32m[1m   Installed[22m[39m micromamba_jll ─ v2.3.1+0
+[32m[1m   Installed[22m[39m UnsafePointers ─ v1.0.0
+[32m[1m   Installed[22m[39m MicroMamba ───── v0.1.15
+[32m[1m   Installed[22m[39m StructUtils ──── v2.12.1
+[32m[1m   Installed[22m[39m pixi_jll ─────── v0.84.2+0
+[32m[1m   Installed[22m[39m Parsers ──────── v3.0.6
+[32m[1m   Installed[22m[39m CondaPkg ─────── v0.2.38
+[32m[1m   Installed[22m[39m JSON ─────────── v1.14.0
 
 
-    Updating `~/.julia/environments/pyjuliapkg/Project.toml`
-  [6099a3de] + PythonCall v0.9.37
-⌅ [458c3c95] + OpenSSL_jll v3.0.20+0
-    Updating `~/.julia/environments/pyjuliapkg/Manifest.toml`
-  [992eb4ea] + CondaPkg v0.2.38
-  [9a962f9c] + DataAPI v1.16.0
-  [e2d170a0] + DataValueInterfaces v1.0.0
-  [82899510] + IteratorInterfaceExtensions v1.0.0
-  [692b3bcd] + JLLWrappers v1.8.0
-  [682c06a0] + JSON v1.12.2
-  [1914dd2f] + MacroTools v0.5.16
-  [0b3b1443] + MicroMamba v0.1.15
-  [bac558e1] + OrderedCollections v2.0.3
-  [69de0a69] + Parsers v3.0.0
-⌅ [aea7be01] + PrecompileTools v1.2.1
-  [21216c6a] + Preferences v1.6.1
-  [6099a3de] + PythonCall v0.9.37
-  [6c6a2e73] + Scratch v1.3.0
-  [ec057cc2] + StructUtils v2.11.1
-  [3783bdb8] + TableTraits v1.0.1
-  [bd369af6] + Tables v1.14.0
-  [e17b2a0c] + UnsafePointers v1.0.0
-⌅ [458c3c95] + OpenSSL_jll v3.0.20+0
-  [f8abcde7] + micromamba_jll v2.3.1+0
-  [4d7b5844] + pixi_jll v0.76.2+0
-  [0dad84c5] + ArgTools v1.1.2
-  [56f22d72] + Artifacts v1.11.0
-  [2a0f44e3] + Base64 v1.11.0
-  [ade2ca70] + Dates v1.11.0
-  [f43a241f] + Downloads v1.6.0
-  [7b1f6079] + FileWatching v1.11.0
-  [4af54fe1] + LazyArtifacts v1.11.0
-  [b27032c2] + LibCURL v0.6.4
-  [76f85450] + LibGit2 v1.11.0
-  [8f399da3] + Libdl v1.11.0
-  [56ddb016] + Logging v1.11.0
-  [d6f4376e] + Markdown v1.11.0
-  [ca575930] + NetworkOptions v1.2.0
-  [44cfe95a] + Pkg v1.11.0
-  [de0858da] + Printf v1.11.0
-  [9a3f8284] + Random v1.11.0
-  [ea8e919c] + SHA v0.7.0
-  [9e88b42a] + Serialization v1.11.0
-  [fa267f1f] + TOML v1.0.3
-  [a4e569a6] + Tar v1.10.0
-  [cf7118a7] + UUIDs v1.11.0
-  [4ec0a83e] + Unicode v1.11.0
-  [deac9b47] + LibCURL_jll v8.6.0+0
-  [e37daf67] + LibGit2_jll v1.7.2+0
-  [29816b5a] + LibSSH2_jll v1.11.0+1
-  [c8ffd9c3] + MbedTLS_jll v2.28.6+0
-  [14a3606d] + MozillaCACerts_jll v2023.12.12
-  [83775a58] + Zlib_jll v1.2.13+1
-  [8e850ede] + nghttp2_jll v1.59.0+0
-  [3f19e933] + p7zip_jll v17.4.0+2
-        Info Packages marked with ⌅ have new versions available but compatibility constraints restrict them from upgrading. To see why use `status --outdated -m`
+[32m[1m   Installed[22m[39m PythonCall ───── v0.9.37
 
 
-  No Changes to `~/.julia/environments/pyjuliapkg/Project.toml`
-  No Changes to `~/.julia/environments/pyjuliapkg/Manifest.toml`
+[32m[1m    Updating[22m[39m `~/.julia/environments/pyjuliapkg/Project.toml`
+  [90m[6099a3de] [39m[92m+ PythonCall v0.9.37[39m
+  [90m[458c3c95] [39m[93m~ OpenSSL_jll ⇒ v3.5.10+0[39m
+[32m[1m    Updating[22m[39m `~/.julia/environments/pyjuliapkg/Manifest.toml`
+  [90m[992eb4ea] [39m[92m+ CondaPkg v0.2.38[39m
+  [90m[9a962f9c] [39m[92m+ DataAPI v1.16.0[39m
+  [90m[e2d170a0] [39m[92m+ DataValueInterfaces v1.0.0[39m
+  [90m[82899510] [39m[92m+ IteratorInterfaceExtensions v1.0.0[39m
+  [90m[692b3bcd] [39m[92m+ JLLWrappers v1.8.0[39m
+  [90m[682c06a0] [39m[92m+ JSON v1.14.0[39m
+  [90m[1914dd2f] [39m[92m+ MacroTools v0.5.17[39m
+  [90m[0b3b1443] [39m[92m+ MicroMamba v0.1.15[39m
+  [90m[bac558e1] [39m[92m+ OrderedCollections v2.0.3[39m
+  [90m[69de0a69] [39m[92m+ Parsers v3.0.6[39m
+  [90m[aea7be01] [39m[92m+ PrecompileTools v1.4.0[39m
+  [90m[21216c6a] [39m[92m+ Preferences v1.6.1[39m
+  [90m[6099a3de] [39m[92m+ PythonCall v0.9.37[39m
+  [90m[6c6a2e73] [39m[92m+ Scratch v1.3.0[39m
+  [90m[ec057cc2] [39m[92m+ StructUtils v2.12.1[39m
+  [90m[3783bdb8] [39m[92m+ TableTraits v1.0.1[39m
+  [90m[bd369af6] [39m[92m+ Tables v1.14.0[39m
+  [90m[e17b2a0c] [39m[92m+ UnsafePointers v1.0.0[39m
+  [90m[f8abcde7] [39m[92m+ micromamba_jll v2.3.1+0[39m
+  [90m[4d7b5844] [39m[92m+ pixi_jll v0.84.2+0[39m
+  [90m[0dad84c5] [39m[92m+ ArgTools v1.1.2[39m
+  [90m[56f22d72] [39m[92m+ Artifacts v1.11.0[39m
+  [90m[2a0f44e3] [39m[92m+ Base64 v1.11.0[39m
+  [90m[ade2ca70] [39m[92m+ Dates v1.11.0[39m
+  [90m[f43a241f] [39m[92m+ Downloads v1.7.0[39m
+  [90m[7b1f6079] [39m[92m+ FileWatching v1.11.0[39m
+  [90m[ac6e5ff7] [39m[92m+ JuliaSyntaxHighlighting v1.12.0[39m
+  [90m[4af54fe1] [39m[92m+ LazyArtifacts v1.11.0[39m
+  [90m[b27032c2] [39m[92m+ LibCURL v1.0.0[39m
+  [90m[76f85450] [39m[92m+ LibGit2 v1.11.0[39m
+  [90m[8f399da3] [39m[92m+ Libdl v1.11.0[39m
+  [90m[56ddb016] [39m[92m+ Logging v1.11.0[39m
+  [90m[d6f4376e] [39m[92m+ Markdown v1.11.0[39m
+  [90m[ca575930] [39m[92m+ NetworkOptions v1.3.0[39m
+  [90m[44cfe95a] [39m[92m+ Pkg v1.13.0[39m
+  [90m[de0858da] [39m[92m+ Printf v1.11.0[39m
+  [90m[9a3f8284] [39m[92m+ Random v1.11.0[39m
+  [90m[ea8e919c] [39m[92m+ SHA v1.0.0[39m
+  [90m[9e88b42a] [39m[92m+ Serialization v1.11.0[39m
+  [90m[f489334b] [39m[92m+ StyledStrings v1.11.0[39m
+  [90m[fa267f1f] [39m[92m+ TOML v1.0.3[39m
+  [90m[a4e569a6] [39m[92m+ Tar v1.10.0[39m
+  [90m[cf7118a7] [39m[92m+ UUIDs v1.11.0[39m
+  [90m[4ec0a83e] [39m[92m+ Unicode v1.11.0[39m
+  [90m[e66e0078] [39m[92m+ CompilerSupportLibraries_jll v1.5.5+2[39m
+  [90m[deac9b47] [39m[92m+ LibCURL_jll v8.23.0+0[39m
+  [90m[e37daf67] [39m[92m+ LibGit2_jll v1.9.7+0[39m
+  [90m[29816b5a] [39m[92m+ LibSSH2_jll v1.11.104+0[39m
+  [90m[14a3606d] [39m[92m+ MozillaCACerts_jll v2026.12.3[39m
+  [90m[458c3c95] [39m[93m~ OpenSSL_jll ⇒ v3.5.10+0[39m
+  [90m[efcefdf7] [39m[92m+ PCRE2_jll v10.49.1+0[39m
+  [90m[83775a58] [39m[92m+ Zlib_jll v1.4.0+0[39m
+  [90m[3161d3a3] [39m[92m+ Zstd_jll v1.6.0+1[39m
+  [90m[8e850ede] [39m[92m+ nghttp2_jll v1.70.0+0[39m
+  [90m[3f19e933] [39m[92m+ p7zip_jll v17.8.5+0[39m
+[32m[1mPrecompiling[22m[39m
+
+ packages...
+
+
+   1.1 s[32m  ✓ [39m[90mUnsafePointers[39m
+
+
+   2.5 s[32m  ✓ [39m[90mpixi_jll[39m
+
+
+   3.0 s[32m  ✓ [39m[90mmicromamba_jll[39m
+
+
+   4.2 s[32m  ✓ [39m[90mStructUtils[39m
+
+
+   1.4 s[32m  ✓ [39m[90mStructUtils → StructUtilsTablesExt[39m
+
+
+[32m[1m Downloading[22m[39m artifact: micromamba
+
+
+   4.3 s[32m  ✓ [39m[90mMicroMamba[39m
+
+
+  45.7 s[32m  ✓ [39m[90mParsers[39m
+
+
+  27.4 s[32m  ✓ [39m[90mJSON[39m
+
+
+   0.9 s[32m  ✓ [39m[90mJSON → JSONSerializationExt[39m
+
+
+[32m[1m Downloading[22m[39m artifact: pixi
+
+
+   5.0 s[32m  ✓ [39m[90mCondaPkg[39m
+
+
+  30.8 s[32m  ✓ [39mPythonCall
+  11 dependencies successfully precompiled in 109 seconds. 41 already precompiled.
+
+  [33m2[39m dependencies had output during precompilation:[33m
+┌ [39mMicroMamba[33m
+│  [39m[32m[1m Downloading[22m[39m artifact: micromamba[33m
+└  [39m[33m
+┌ [39mCondaPkg[33m
+│  [39m[32m[1m Downloading[22m[39m artifact: pixi[33m
+└  [39m
+
+
+[36m[1m     Project[22m[39m No packages added to or removed from `~/.julia/environments/pyjuliapkg/Project.toml`
+[36m[1m    Manifest[22m[39m No packages added to or removed from `~/.julia/environments/pyjuliapkg/Manifest.toml`
 
 
 Detected IPython. Loading juliacall extension. See https://juliapy.github.io/PythonCall.jl/stable/compat/#IPython
-Julia version: 1.11.9</code></pre><p>Now we install <code>Paulipropagation.jl</code> using the <code>jl.seval</code> functionality that evaluates strings as Julia code.</p><pre><code class="language-julia hljs">print(&quot;Installing PauliPropagation.jl (grab a coffee, this could take a minute)...&quot;)
+Julia version: 1.13.5</code></pre><p>Now we install <code>Paulipropagation.jl</code> using the <code>jl.seval</code> functionality that evaluates strings as Julia code.</p><pre><code class="language-julia hljs">print(&quot;Installing PauliPropagation.jl (grab a coffee, this could take a minute)...&quot;)
 jl.seval(&quot;&quot;&quot;
     using Pkg
     if !haskey(Pkg.project().dependencies, &quot;PauliPropagation&quot;)
@@ -255,32 +305,45 @@ print(&quot;Finally! PauliPropagation.jl is loaded&quot;)</code></pre><pre><code
    Resolving package versions...
 
 
+   Installed BitIntegers ────── v0.3.7
+   Installed PauliPropagation ─ v0.4.1
+
+
     Updating `~/.julia/environments/pyjuliapkg/Project.toml`
 ⌃ [293282d5] + PauliPropagation v0.4.1
     Updating `~/.julia/environments/pyjuliapkg/Manifest.toml`
   [66dad0bd] + AliasTables v1.1.3
   [c3b6d118] + BitIntegers v0.3.7
   [1654ce90] + Bits v0.2.0
-  [864edb3b] + DataStructures v0.19.6
+  [864edb3b] + DataStructures v0.19.7
   [ffbed154] + DocStringExtensions v0.10.2
   [92d709cd] + IrrationalConstants v0.2.7
-  [2ab3a3ac] + LogExpFunctions v1.0.3
-  [e1d29d7a] + Missings v1.2.0
+  [2ab3a3ac] + LogExpFunctions v1.0.6
+  [e1d29d7a] + Missings v1.2.1
 ⌃ [293282d5] + PauliPropagation v0.4.1
   [43287f4e] + PtrArrays v1.4.0
   [a2af1166] + SortingAlgorithms v1.2.3
   [10745b16] + Statistics v1.11.5
   [82ae8749] + StatsAPI v1.8.0
-  [2913bbd2] + StatsBase v0.34.13
+  [2913bbd2] + StatsBase v0.34.14
   [b77e0a4c] + InteractiveUtils v1.11.0
-  [37e2e46d] + LinearAlgebra v1.11.0
-  [2f01184e] + SparseArrays v1.11.0
+  [37e2e46d] + LinearAlgebra v1.13.0
+  [2f01184e] + SparseArrays v1.13.0
   [8dfed614] + Test v1.11.0
-  [e66e0078] + CompilerSupportLibraries_jll v1.1.1+0
-  [4536629a] + OpenBLAS_jll v0.3.27+1
-  [bea87d4a] + SuiteSparse_jll v7.7.0+0
-  [8e850b90] + libblastrampoline_jll v5.11.0+0
+  [4536629a] + OpenBLAS_jll v0.3.30+1
+  [bea87d4a] + SuiteSparse_jll v7.10.1+0
+  [8e850b90] + libblastrampoline_jll v5.15.0+0
         Info Packages marked with ⌃ have new versions available and may be upgradable.
+
+
+Precompiling packages...
+
+
+   0.8 s  ✓ BitIntegers
+
+
+   4.0 s  ✓ PauliPropagation
+  2 dependencies successfully precompiled in 5 seconds. 37 already precompiled.
 
 
 Finally! PauliPropagation.jl is loaded</code></pre><h2 id="Using-Julia-Through-Python"><a class="docs-heading-anchor" href="#Using-Julia-Through-Python">Using Julia Through Python</a><a id="Using-Julia-Through-Python-1"></a><a class="docs-heading-anchor-permalink" href="#Using-Julia-Through-Python" title="Permalink"></a></h2><p>One of the great things about <code>juliacall</code> is that it handles many data conversions automatically, making Julia functions feel quite Pythonic out of the box.</p><p>For example:</p><ul><li>Python lists of tuples can often be passed directly where Julia expects a vector of tuples (e.g., for topologies).</li><li>NumPy arrays are automatically converted to Julia arrays when passed to Julia functions.</li><li>Julia numbers (like <code>Int</code> or <code>Float64</code>) are usually converted to Python <code>int</code> or <code>float</code> automatically upon return.</li><li>Python&#39;s built-in functions like <code>len()</code> may be directly translated to, in this case, <code>length()</code> in Julia.</li></ul><p>We can still create a few shorter alias for <code>PauliPropagation</code> for convenience.</p><pre><code class="language-julia hljs">pp = jl.PauliPropagation
@@ -305,12 +368,10 @@ pauli_sum_observable = pp.PauliSum(observable)
 # The objects have an internal juliacall type
 print(&quot;Type of pauli_sum_observable:&quot;, type(pauli_sum_observable))
 # but we can call python functions on them if they are defined
-print(f&quot;Length of pauli_sum_observable: {len(pauli_sum_observable)}&quot;)</code></pre><pre><code class="nohighlight hljs">Single Z observable: 
+print(f&quot;Length of pauli_sum_observable: {len(pauli_sum_observable)}&quot;)</code></pre><pre><code class="nohighlight hljs">Single Z observable: PauliString(nqubits: 10, 1.0 * IIIIZIIIII)
 
-PauliString(nqubits: 10, 1.0 * IIIIZIIIII)
+
 Complex observable: PauliString(nqubits: 10, 2.5 * XIYIIIZIII)
-
-
 Type of pauli_sum_observable: &lt;class &#39;juliacall.AnyValue&#39;&gt;
 Length of pauli_sum_observable: 1</code></pre><h2 id="Working-with-Data-Between-Python-and-Julia."><a class="docs-heading-anchor" href="#Working-with-Data-Between-Python-and-Julia.">Working with Data Between Python and Julia.</a><a id="Working-with-Data-Between-Python-and-Julia.-1"></a><a class="docs-heading-anchor-permalink" href="#Working-with-Data-Between-Python-and-Julia." title="Permalink"></a></h2><p>A key aspect of using <code>juliacall</code> is understanding how data converts between Python and Julia. The good news is <code>juliacall</code> handles a lot of this automatically!</p><ol><li><strong>Julia arrays to NumPy arrays</strong>: When a Julia function returns an array, <code>juliacall</code> often gives you an object that behaves like a NumPy array (or can be easily converted with <code>np.array()</code>).</li><li><strong>NumPy arrays to Julia arrays</strong>: As we&#39;ve seen, passing a NumPy array to a Julia function that expects an array usually just works.</li><li><strong>Working with Julia objects in Python</strong>: You get back Python-side representations of Julia objects. For many common types (numbers, strings, collections), these behave very intuitively. For example, <code>len()</code> works on Julia collections.</li><li><strong>Accessing Julia documentation from Python</strong>: You can still use <code>jl.seval(&quot;@doc ...&quot;)</code>.</li></ol><pre><code class="language-julia hljs"># Julia function returning an array
 julia_random_array = jl.rand(5)
@@ -336,21 +397,17 @@ print(f&quot;Sum from Julia (passing NumPy array {my_numpy_array}): {sum_from_ju
 help_text = jl.seval(&quot;@doc PauliPropagation.propagate&quot;)
 print(&quot;\nDocumentation for propagate function (first 10 lines):\n&quot;)
 help_text_str = str(jl.string(help_text))
-print(&quot;\n&quot;.join(help_text_str.split(&quot;\n&quot;)[:10]) + &quot;\n...&quot;)</code></pre><pre><code class="nohighlight hljs">Julia array (via juliacall):
-
- [0.46043709790735377, 0.545434637335587, 0.40889397124377325, 0.1643878518072721, 0.6004673806304305]
+print(&quot;\n&quot;.join(help_text_str.split(&quot;\n&quot;)[:10]) + &quot;\n...&quot;)</code></pre><pre><code class="nohighlight hljs">Julia array (via juliacall): [0.433802843816814, 0.5388475087409708, 0.3597840939766117, 0.8412887436969658, 0.29311216653315697]
 Type of Julia array object in Python: &lt;class &#39;juliacall.VectorValue&#39;&gt;
 
 
 NumPy array type: &lt;class &#39;numpy.ndarray&#39;&gt;
-NumPy array content: [0.4604371  0.54543464 0.40889397 0.16438785 0.60046738]
-
-
+NumPy array content: [0.43380284 0.53884751 0.35978409 0.84128874 0.29311217]
 Sum from Julia (passing NumPy array [1. 2. 3. 4.]): 10.0 (type: &lt;class &#39;float&#39;&gt;)
 
+
+
 Documentation for propagate function (first 10 lines):
-
-
 
 Base.Docs.DocStr(svec(&quot;    propagate(circ, pstr::PauliString, thetas=nothing; max_weight=Inf, min_abs_coeff=1e-10, max_freq=Inf, max_sins=Inf, customtruncfunc=nothing, kwargs...)\n\nPropagate a `PauliString` through the circuit `circ` in the Heisenberg picture. \nThis means that the circuit is applied to the Pauli string in reverse order, and the action of each gate is its conjugate action.\nParameters for the parametrized gates in `circ` are given by `thetas`, and need to be passed as if the circuit was applied as written in the Schrödinger picture.\nIf thetas are not passed, the circuit must contain only non-parametrized `StaticGates`.\nDefault truncations are `max_weight`, `min_abs_coeff`, `max_freq`, and `max_sins`.\n`max_freq`, and `max_sins` will lead to automatic conversion if the coefficients are not already wrapped in suitable `PathProperties` objects.\nA custom truncation function can be passed as `customtruncfunc` with the signature customtruncfunc(pstr::PauliStringType, coefficient)::Bool.\nFurther `kwargs` are passed to the lower-level functions `applymergetruncate!`, `applytoall!`, `applyandadd!`, and `apply`.\n&quot;), nothing, Dict{Symbol, Any}(:typesig =&gt; Union{Tuple{Any, PauliString}, Tuple{Any, PauliString, Any}}, :module =&gt; PauliPropagation, :linenumber =&gt; 7, :binding =&gt; PauliPropagation.propagate, :path =&gt; &quot;/home/runner/.julia/packages/PauliPropagation/yiq9i/src/Propagation/generics.jl&quot;))
 ...</code></pre><h2 id="Basic-Example:-Propagating-an-Observable-Through-a-Quantum-Circuit"><a class="docs-heading-anchor" href="#Basic-Example:-Propagating-an-Observable-Through-a-Quantum-Circuit">Basic Example: Propagating an Observable Through a Quantum Circuit</a><a id="Basic-Example:-Propagating-an-Observable-Through-a-Quantum-Circuit-1"></a><a class="docs-heading-anchor-permalink" href="#Basic-Example:-Propagating-an-Observable-Through-a-Quantum-Circuit" title="Permalink"></a></h2><p>Now let&#39;s see <code>PauliPropagation.jl</code> and <code>juliacall</code> in action by running a quantum circuit and seeing what happens to a propagated Pauli observable.</p><p>PauliPropagation.jl computes the evolution of observables like a Z measurement on a specific qubit under the action of a quantum circuit. Let us try a prototypical example. Let&#39;s define an observable:</p><pre><code class="language-julia hljs"># We&#39;ll use the 10-qubit system defined earlier
@@ -447,7 +504,7 @@ print(f&quot;Result has {len(psum)} Pauli terms&quot;)
 # pp.overlapwithzero returns a Python float directly
 overlap = pp.overlapwithzero(psum)
 print(f&quot;Expectation value: {overlap}&quot;)</code></pre><pre><code class="nohighlight hljs">Result has 1132 Pauli terms
-Expectation value: 0.8628346139479492</code></pre><h2 id="Simulating-Quantum-Dynamics"><a class="docs-heading-anchor" href="#Simulating-Quantum-Dynamics">Simulating Quantum Dynamics</a><a id="Simulating-Quantum-Dynamics-1"></a><a class="docs-heading-anchor-permalink" href="#Simulating-Quantum-Dynamics" title="Permalink"></a></h2><p>Now we will demonstrate a more sophisticated and efficient approach to quantum simulation: layer-wise evolution.</p><p>Instead of creating a circuit with multiple layers and propagating through it all at once, we create a single-layer circuit, repeatedly propagate our observable (PauliSum) through this single layer, and track the expectation value and term count after each layer.</p><p>This approach is great when we want to track how expectation values during evolution while applying any layer only once.</p><pre><code class="language-julia hljs">max_layers = 20
+Expectation value: 0.8628346139479489</code></pre><h2 id="Simulating-Quantum-Dynamics"><a class="docs-heading-anchor" href="#Simulating-Quantum-Dynamics">Simulating Quantum Dynamics</a><a id="Simulating-Quantum-Dynamics-1"></a><a class="docs-heading-anchor-permalink" href="#Simulating-Quantum-Dynamics" title="Permalink"></a></h2><p>Now we will demonstrate a more sophisticated and efficient approach to quantum simulation: layer-wise evolution.</p><p>Instead of creating a circuit with multiple layers and propagating through it all at once, we create a single-layer circuit, repeatedly propagate our observable (PauliSum) through this single layer, and track the expectation value and term count after each layer.</p><p>This approach is great when we want to track how expectation values during evolution while applying any layer only once.</p><pre><code class="language-julia hljs">max_layers = 20
 dt = 0.1
 
 circuit_layer = pp.tiltedtfitrottercircuit(nqubits, 1, topology=topology)
@@ -552,4 +609,4 @@ Max weight 4: 5548 Pauli terms after 20 layers
 Max weight 6: 35603 Pauli terms after 20 layers
 
 
-Max weight 8: 61813 Pauli terms after 20 layers</code></pre><p><img src="../PP-from-Python_files/PP-from-Python_32_3.png" alt="png"/></p><p><img src="../PP-from-Python_files/PP-from-Python_32_4.png" alt="png"/></p><h2 id="Summary"><a class="docs-heading-anchor" href="#Summary">Summary</a><a id="Summary-1"></a><a class="docs-heading-anchor-permalink" href="#Summary" title="Permalink"></a></h2><p>In this notebook, we&#39;ve demonstrated how to use <code>PauliPropagation.jl</code> from Python using <code>juliacall</code>.</p><p><strong>Should</strong> you use Python to use <code>PauliPropagation.jl</code>? Maybe not, but you <strong>can</strong>. If you really don&#39;t want to touch Julia, or you want to more easily interface with your existing Python code, this could be a great step!</p><p>Some considerations on usage from Python are the following:</p><ul><li>There is some overhead going back and forth between Python and Julia - not huge, but noticeable when it happens a lot in-between fast operations. Crossing the barrier once for one big function call like <code>propagate()</code> is idea.</li><li>Error messages can be confusing - they often don&#39;t clearly indicate which side (Python or Julia) had the issue.</li><li>You still need familiarity with our Julia package, even if you are using it from Python. A Python wrapper is not actively in progress, but please feel free to contribute to one.</li><li>Any capabilities and limitations of <code>PauliPropagation.jl</code> still apply. </li></ul></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../circuit_compression_example/">« Circuit compression</a><a class="docs-footer-nextpage" href="../PP-Surrogate/">The Pauli Propagation Surrogate »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.19.0 on <span class="colophon-date" title="Friday 23 October 2026 09:04">Friday 23 October 2026</span>. Using Julia version 1.13.2.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+Max weight 8: 61813 Pauli terms after 20 layers</code></pre><p><img src="../PP-from-Python_files/PP-from-Python_32_3.png" alt="png"/></p><p><img src="../PP-from-Python_files/PP-from-Python_32_4.png" alt="png"/></p><h2 id="Summary"><a class="docs-heading-anchor" href="#Summary">Summary</a><a id="Summary-1"></a><a class="docs-heading-anchor-permalink" href="#Summary" title="Permalink"></a></h2><p>In this notebook, we&#39;ve demonstrated how to use <code>PauliPropagation.jl</code> from Python using <code>juliacall</code>.</p><p><strong>Should</strong> you use Python to use <code>PauliPropagation.jl</code>? Maybe not, but you <strong>can</strong>. If you really don&#39;t want to touch Julia, or you want to more easily interface with your existing Python code, this could be a great step!</p><p>Some considerations on usage from Python are the following:</p><ul><li>There is some overhead going back and forth between Python and Julia - not huge, but noticeable when it happens a lot in-between fast operations. Crossing the barrier once for one big function call like <code>propagate()</code> is idea.</li><li>Error messages can be confusing - they often don&#39;t clearly indicate which side (Python or Julia) had the issue.</li><li>You still need familiarity with our Julia package, even if you are using it from Python. A Python wrapper is not actively in progress, but please feel free to contribute to one.</li><li>Any capabilities and limitations of <code>PauliPropagation.jl</code> still apply. </li></ul></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../circuit_compression_example/">« Circuit compression</a><a class="docs-footer-nextpage" href="../PP-Surrogate/">The Pauli Propagation Surrogate »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Monday 21 December 2026 17:19">Monday 21 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
