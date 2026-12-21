@@ -1,12 +1,7 @@
 ### symmetries.jl
 ##
 # This file contains functions to merge Pauli strings by symmetries.
-# Currently it supports the following symmetries:
-# 1. Translational symmetry in 1D and 2D.
-# 2. Reflection symmetry in 1D and 2D.
-# 3. Permutation symmetry, i.e. all-to-all connectivity.
-# The underlying bit manipulations live in `symmetry_utils.jl`; merging under a group object,
-# `symmetrymerge(G, psum)`, is in `groups.jl`.
+# Currently it supports translations and reflections in 1d and 2d, and permutations of the qubits.
 ##
 ###
 
@@ -121,15 +116,120 @@ function translationmerge!(thing, nx::Integer, ny::Integer; thread::Bool=true)
     return symmetrymerge!(_translationmapper(thing, nx, ny), thing; thread)
 end
 
-# builds and returns the canonicalization function; the merge itself
-# happens in `symmetrymerge`/`symmetrymerge!`
 function _translationmapper(thing, nx::Integer, ny::Integer)
     _checkgridsize(thing, nx, ny)
 
     # precompute masks once to accelerate shifting
+    # main_mask: mask for all bits except the first column
+    # wrap_mask: mask for the first column
     main_mask, wrap_mask = _computeshiftleftmasks(paulitype(thing), nx, ny)
 
     return pstr -> _translatetolowestinteger(pstr, nx, ny, main_mask, wrap_mask)
+end
+
+function _computeshiftleftmasks(::Type{TT}, nx::Integer, ny::Integer) where TT
+    main_mask = zero(TT)  # main_mask: mask for all bits except the first column
+    wrap_mask = zero(TT)  # wrap_mask: mask for the first column    
+
+    for col in 1:nx
+        for row in 1:ny
+            site_index = (row - 1) * nx + col
+            bit_index = 2 * (site_index - 1)
+
+            if col == 1
+                # first column -> wrap mask
+                wrap_mask |= (TT(3) << bit_index)
+            else
+                main_mask |= (TT(3) << bit_index)
+            end
+        end
+    end
+
+    return main_mask, wrap_mask
+end
+
+# a function for 1D symmetric merging that does not check for existing terms
+# and instead shifts through to find the lowest integer representation
+# that is the representative that we merge to
+function _translatetolowestinteger(pstr::PauliStringType, nq)
+    if pstr == 0
+        return pstr
+    end
+
+    lowest_pstr = pstr
+    for _ in 1:nq
+        # shift periodically by one
+        pstr = _periodicshiftright(pstr, nq)
+
+        # if the shifted Pauli is lower, record lowest int
+        lowest_pstr = min(lowest_pstr, pstr)
+    end
+
+    return lowest_pstr
+end
+
+# the same strategy for the 2D case
+function _translatetolowestinteger(pstr::PauliStringType, nx, ny, main_mask, wrap_mask)
+    if pstr == 0
+        return pstr
+    end
+
+    lowest_pstr = pstr
+    for _ in 1:ny
+        for _ in 1:nx
+            # shift periodically by one column
+            pstr = _periodicshiftleft(pstr, nx, main_mask, wrap_mask)
+
+            # if the shifted Pauli is lower, record lowest int
+            lowest_pstr = min(lowest_pstr, pstr)
+        end
+
+        pstr = _periodicshiftup(pstr, nx, ny) # shift periodically by one row
+
+    end
+
+    return lowest_pstr
+end
+
+
+# For 1d case, it is easier to shift right and set the first pauli to the last position
+function _periodicshiftright(pstr::PauliStringType, nq)
+    first_pauli = getpauli(pstr, 1)
+    pstr = PauliPropagation._paulishiftright(pstr)
+    pstr = setpauli(pstr, first_pauli, nq)
+    return pstr
+end
+
+
+# Shifts a `pstr` left one column in a (`nx`, _ ) 2D grid of `nq` qubits.
+# This function shifts the entire bitstring left one column, 
+# and sets the first column of Paulis to the last column of the Paulis.
+function _periodicshiftleft(pstr::PauliStringType, nx, main_mask, wrap_mask)
+    # main_mask: mask for all bits except the first column
+    # wrap_mask: mask for the first column
+
+    shift_size = 2 * nx - 2
+    first_col_paulis = pstr & wrap_mask
+    main_shift = (pstr & main_mask) >> 2
+    pstr = main_shift | (first_col_paulis << shift_size)
+
+    return pstr
+end
+
+
+# Shifts a `pstr` up one row in a (`nx`, `ny`) 2D grid of `nq` qubits on a 
+# cylindrical lattice.
+# This function shifts the entire bitstring up one row, 
+# and sets the first row of Paulis to the last row of the Paulis.
+function _periodicshiftup(pstr::PauliStringType, nx, ny)
+
+    n_bits = nx * ny * 2
+    shift_size = 2 * nx
+    first_row_paulis = pstr & _pauliwindowmask(typeof(pstr), 1, nx)
+    pstr = pstr >> shift_size
+    pstr = pstr | (first_row_paulis << (n_bits - shift_size))
+
+    return pstr
 end
 
 
@@ -139,8 +239,7 @@ end
     reflectionmerge(psum::AbstractPauliSum; thread=true)
     reflectionmerge(prop_cache::AbstractPauliPropagationCache; thread=true)
 
-Merge Pauli strings related by reflection of a 1D chain, 
-i.e. by reversing the order of the qubits.
+Merge Pauli strings related by the reflection of a 1D chain, which reverses the order of the qubits.
 
 # Example
 ```julia
@@ -171,13 +270,9 @@ _reflectionmapper(psum) = _lowestimagemapper((_chainreflection(nqubits(psum)),))
     reflectionmerge(prop_cache::AbstractPauliPropagationCache, nx::Integer, ny::Integer; axes=(:x, :y), thread=true)
 
 Merge Pauli strings related by reflections of an `nx` x `ny` grid.
-Sites are numbered row by row, site `(x, y)` being qubit `(y - 1) * nx + x`,
-consistent with `rectangletopology`.
-
-`axes` selects the mirror symmetries of the system:
-`:x` reflects the x coordinate (`x -> nx - x + 1`), `:y` reflects the y coordinate.
-By default both are used, which merges under the full point group of the 
-rectangle (both mirrors and their product, the rotation by 180 degrees).
+Sites are numbered row by row, site `(x, y)` being qubit `(y - 1) * nx + x`, consistent with `rectangletopology`.
+`axes` selects the mirrors: `:x` maps the x coordinate to `nx - x + 1`, and `:y` maps the y coordinate to `ny - y + 1`.
+By default both are used, which merges under both mirrors and their product, the rotation by 180 degrees.
 Pass `axes=:x` or `axes=:y` for systems that are symmetric under only one mirror.
 
 # Example
@@ -217,13 +312,9 @@ end
     permutationmerge(psum::AbstractPauliSum; thread=true)
     permutationmerge(prop_cache::AbstractPauliPropagationCache; thread=true)
 
-Merge Pauli strings related by any permutation of the qubits, 
-as in a system with all-to-all connectivity.
-Two Pauli strings are equivalent if they contain the same number of X, Y and Z, 
-and the representative of each class is the sorted string `X...X Y...Y Z...Z I...I`.
-
-This is the largest symmetry group of the qubits, containing in particular 
-translations and reflections.
+Merge Pauli strings related by any permutation of the qubits, as in a system with all-to-all connectivity.
+Two Pauli strings are equivalent if they contain the same number of X, Y and Z, and the representative of each class is the sorted string `X...X Y...Y Z...Z I...I`.
+This is the largest symmetry group of the qubits, which contains the translations and reflections.
 
 # Example
 ```julia
@@ -253,14 +344,11 @@ permutationmerge!(psum; thread::Bool=true) = symmetrymerge!(_permutationcanonica
     permutationmerge!(psum::AbstractPauliSum, blocks; thread=true)
     permutationmerge!(prop_cache::AbstractPauliPropagationCache, blocks; thread=true)
 
-Merge Pauli strings related by permutations within each of the contiguous site blocks
-`blocks = ((lo_1, hi_1), ..., (lo_k, hi_k))`, i.e. under `S_{B_1} x ... x S_{B_k}`.
-The blocks must partition `1:nqubits(psum)` in order; empty blocks (`hi < lo`) are allowed.
+Merge Pauli strings related by permutations within each of the contiguous site blocks `blocks = ((lo_1, hi_1), ..., (lo_k, hi_k))`.
+The blocks must partition `1:nqubits(psum)` in order, and empty blocks with `hi < lo` are allowed.
 Within each block the representative is the sorted string `X...X Y...Y Z...Z I...I`.
 A single block `((1, nqubits),)` is the full permutation merge.
-
-For contiguous classes this is `symmetrymerge(PermutationSymmetry(nqubits(psum), classes), psum)`;
-[`symmetrypropagate`](@ref) applies such merges automatically inside a layer of commuting gates.
+This is `symmetrymerge(PermutationSymmetry(nqubits(psum), classes), psum)` for the classes of the blocks.
 
 # Example
 ```julia

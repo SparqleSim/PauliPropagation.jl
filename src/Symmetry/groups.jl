@@ -1,9 +1,7 @@
 ### groups.jl
 ##
-# Symmetry groups of the qubit sites as objects. A group knows how to merge (its canonical form,
-# used by `symmetrymerge!` and by `SymmetryMerge`, the gate that merges inside a propagation); its
-# stabilizers inside a partially applied layer are computed in subgroups.jl. Site permutations and their action on Pauli strings are in `symmetry_utils.jl`:
-# `perm[i]` is the image of site `i`, and the Pauli on site `i` moves to site `perm[i]`.
+# Groups of site permutations as objects, merging under a group, and the `SymmetryMerge` gate that merges during a propagation.
+# A permutation `perm` moves the Pauli on site `i` to site `perm[i]`.
 ##
 ###
 
@@ -11,12 +9,10 @@
 """
     AbstractSiteSymmetry
 
-A finite group of permutations of the qubit sites. A subtype provides `nqubits(G)` and
-`elements(G)`, all its permutations with the identity first, and may override what is derived
-from them: `generators` (all but the identity), `grouporder` (their number), `istrivial` (order
-1), `canonicalform(G, TT)` (the smallest image of a Pauli string) and the stabilizer in
-subgroups.jl. Concrete groups: [`PermutationSymmetry`](@ref), [`TranslationSymmetry`](@ref),
-[`ReflectionSymmetry`](@ref), [`SiteSymmetry`](@ref) and [`TrivialSymmetry`](@ref).
+A finite group of permutations of the qubit sites.
+A subtype defines `nqubits(G)` and `elements(G)`, all its permutations with the identity first.
+It may override what is derived from them: `generators`, `grouporder`, `istrivial`, `canonicalform(G, TT)` and the stabilizer in subgroups.jl.
+The concrete groups are `PermutationSymmetry`, `TranslationSymmetry`, `ReflectionSymmetry`, `SiteSymmetry` and `TrivialSymmetry`.
 """
 abstract type AbstractSiteSymmetry end
 
@@ -24,16 +20,20 @@ abstract type AbstractSiteSymmetry end
 function elements end
 # whether G contains only the identity, so that merging under it does nothing
 istrivial(G::AbstractSiteSymmetry) = grouporder(G) == 1
-# permutations that certify invariance of a layer; all but the identity unless a group knows better
+# the permutations that the invariance of a layer is checked against
 generators(G::AbstractSiteSymmetry) = elements(G)[2:end]
-# the number of elements (a BigInt for PermutationSymmetry)
+# the number of elements, a BigInt for a PermutationSymmetry
 grouporder(G::AbstractSiteSymmetry) = length(elements(G))
-# a function mapping a Pauli string of type TT to a fixed representative of its G-orbit
+# a function mapping a Pauli string of type TT to a fixed representative of its orbit
 canonicalform(G::AbstractSiteSymmetry, ::Type) = _lowestimagemapper(elements(G)[2:end])
 
-_checknqubits(G::AbstractSiteSymmetry, thing) =
-    nqubits(G) == nqubits(thing) || throw(ArgumentError(
-        "The symmetry acts on $(nqubits(G)) qubits but the Pauli sum has $(nqubits(thing))."))
+function _checknqubits(G::AbstractSiteSymmetry, thing)
+    if nqubits(G) != nqubits(thing)
+        throw(ArgumentError(
+            "The symmetry acts on $(nqubits(G)) qubits but the Pauli sum has $(nqubits(thing))."))
+    end
+    return nothing
+end
 
 
 ## Merging under a group
@@ -41,20 +41,20 @@ _checknqubits(G::AbstractSiteSymmetry, thing) =
 # merge `thing` under G, without truncating
 function _mergeunder!(G::AbstractSiteSymmetry, thing; thread::Bool)
     _checknqubits(G, thing)
-    istrivial(G) && return thing
-    return symmetrymerge!(canonicalform(G, paulitype(thing)), thing; thread)
+    if !istrivial(G)
+        symmetrymerge!(canonicalform(G, paulitype(thing)), thing; thread)
+    end
+    return thing
 end
 
 """
     symmetrymerge!(G::AbstractSiteSymmetry, psum; thread=true)
     symmetrymerge(G::AbstractSiteSymmetry, psum; thread=true)
 
-Merge the Pauli strings of `psum` (or of a propagation cache) that lie in the same orbit of the
-symmetry group `G`, in place or on a copy.
+Merge the Pauli strings of `psum`, or of a propagation cache, that lie in the same orbit of the symmetry group `G`, in place or on a copy.
 """
 symmetrymerge!(G::AbstractSiteSymmetry, psum::AbstractPauliSum; thread::Bool=true) = _mergeunder!(G, psum; thread)
-# two methods rather than one with a `Union` argument, which would be ambiguous with the
-# `symmetrymerge!(mapfunc, psum::AbstractPauliSum)` method in symmetries.jl
+# two methods, since one with a `Union` argument would be ambiguous with `symmetrymerge!(mapfunc, psum::AbstractPauliSum)`
 symmetrymerge!(G::AbstractSiteSymmetry, prop_cache::AbstractPauliPropagationCache; thread::Bool=true) = _mergeunder!(G, prop_cache; thread)
 symmetrymerge(G::AbstractSiteSymmetry, thing::Union{AbstractPauliSum,AbstractPauliPropagationCache}; thread::Bool=true) =
     symmetrymerge!(G, deepcopy(thing); thread)
@@ -66,33 +66,34 @@ symmetrymerge(G::AbstractSiteSymmetry, thing::Union{AbstractPauliSum,AbstractPau
     SymmetryMerge(group::AbstractSiteSymmetry, gate; heisenberg=nothing, converted=false)
     SymmetryMerge(group, gate, heisenberg[, converted])
 
-A gate that applies `gate`, a rotation or any other gate, and then merges the Pauli sum under
-`group`: one step of the plan that [`symmetrycircuit`](@ref) builds and [`symmetrypropagate`](@ref)
-propagates. `gate` takes no parameter (it is frozen with its angle, or static), so neither does
-the merge gate, and the merge gate acts on every qubit, so no gate is moved past it.
-Coefficient truncation is applied after the merge rather than to the single strings the gate
-produced, a relative threshold `min_rel_coeff` is a fraction of the largest coefficient after
-the merge, and a term budget `max_terms` counts the Pauli strings after the merge. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
-entries per merge gate and `@peakpaulis` reports the largest sum ever held.
+A gate that applies `gate` and then merges the Pauli sum under `group`, one step of the plan that `symmetrycircuit` builds.
+`gate` takes no parameter, as it is frozen with its angle or static, and the merge gate acts on every qubit, so no gate is moved past it.
+The coefficients are truncated after the merge rather than at `gate`.
+A relative threshold `min_rel_coeff` is a fraction of the largest coefficient after the merge, and a term budget `max_terms` counts the Pauli strings after the merge.
+The size of the sum before the merge is counted as well, so `@countpaulis` holds two entries per merge gate.
 
-A planned merge records its picture (`heisenberg=true` or `false`). Conversion to that
-picture sets `converted=true`, so a second conversion throws. A hand-made merge follows
-the surrounding circuit by default (`heisenberg=nothing`).
-
-Use `copy(merge)` for a shallow copy that preserves both settings.
-`SymmetryMerge(merge.group, merge.gate)` constructs a new hand-made merge.
+A merge planned by `symmetrycircuit` records its picture as `heisenberg=true` or `false` and is refused in the other picture.
+Its conversion to that picture sets `converted=true`, and a second conversion throws.
+A merge made by hand has `heisenberg=nothing` and follows the circuit it is in.
+`copy(merge)` returns the merge itself, with both settings.
 """
 struct SymmetryMerge{G<:AbstractSiteSymmetry,T<:Gate} <: StaticGate
     group::G
     gate::T
-    heisenberg::Union{Bool,Nothing}     # the picture the merge was planned for; `nothing` for one made by hand
-    converted::Bool                     # whether a planned merge was converted to its picture already
+    # the picture the merge was planned for, `nothing` for a merge made by hand
+    heisenberg::Union{Bool,Nothing}
+    # whether a planned merge was converted to its picture already
+    converted::Bool
 
     function SymmetryMerge(group::G, gate::T, heisenberg::Union{Bool,Nothing}, converted::Bool=false) where {G<:AbstractSiteSymmetry,T<:Gate}
-        isparametrized(gate) && throw(ArgumentError(
-            "The gate of a `SymmetryMerge` takes no parameter; freeze it with its angle first."))
-        converted && isnothing(heisenberg) && throw(ArgumentError(
-            "A converted merge needs a picture. Set heisenberg=true or false."))
+        if isparametrized(gate)
+            throw(ArgumentError(
+                "The gate of a `SymmetryMerge` takes no parameter; freeze it with its angle first."))
+        end
+        if converted && isnothing(heisenberg)
+            throw(ArgumentError(
+                "A converted merge needs a picture. Set heisenberg=true or false."))
+        end
         return new{G,T}(group, gate, heisenberg, converted)
     end
 end
@@ -100,35 +101,38 @@ end
 SymmetryMerge(group::AbstractSiteSymmetry, gate::Gate; heisenberg::Union{Bool,Nothing}=nothing, converted::Bool=false) =
     SymmetryMerge(group, gate, heisenberg, converted)
 
-# Immutable wrapper around the group and gate, which a shallow copy shares.
 Base.copy(merge::SymmetryMerge) = merge
 
 # on every qubit, so that no gate is moved past a merge
 PropagationBase.qinds(gate::SymmetryMerge) = 1:nqubits(gate.group)
 
-# a merge reads the whole sum, so a layer holding a merge gate may not apply it class by class
+# a merge reads the whole sum, so a layer holding a merge gate is not applied class by class
 PropagationBase._appliesbyclass(::SymmetryMerge) = false
 
-# The gate inside follows the picture like a bare gate (`toheisenberg` leaves a static gate as it
-# is, `toschrodinger` transposes it). The merge itself is the same operation in both pictures, but
-# it is exact only after the gates applied before it in the picture it was planned for, so a
-# planned merge is refused in the other picture, where it would follow other gates. `propagate`
-# converts a circuit once, so a plan that was converted by hand before is refused as well.
+# The gate inside follows the picture like a bare gate.
+# A planned merge is exact only after the gates it was planned to follow, so it is refused in the other picture and after a second conversion.
 function _toheisenberg(gate::SymmetryMerge)
     _checkpicture(gate, true)
     return SymmetryMerge(gate.group, toheisenberg(gate.gate), gate.heisenberg, gate.heisenberg !== nothing)
 end
+
 function _toschrodinger(gate::SymmetryMerge)
     _checkpicture(gate, false)
     return SymmetryMerge(gate.group, toschrodinger(gate.gate), gate.heisenberg, gate.heisenberg !== nothing)
 end
+
 function _checkpicture(gate::SymmetryMerge, heisenberg::Bool)
-    gate.heisenberg === nothing && return          # made by hand
-    gate.heisenberg == heisenberg || throw(ArgumentError(
-        "This plan was built by `symmetrycircuit` with `heisenberg=$(gate.heisenberg)`; propagate it with `heisenberg=$(gate.heisenberg)`."))
-    gate.converted && throw(ArgumentError(
-        "This plan was converted to its picture already; pass the plan of `symmetrycircuit` to `propagate` as it is."))
-    return
+    if isnothing(gate.heisenberg)
+        # a merge made by hand follows the circuit
+        return nothing
+    elseif gate.heisenberg != heisenberg
+        throw(ArgumentError(
+            "This plan was built by `symmetrycircuit` with `heisenberg=$(gate.heisenberg)`; propagate it with `heisenberg=$(gate.heisenberg)`."))
+    elseif gate.converted
+        throw(ArgumentError(
+            "This plan was converted to its picture already; pass the plan of `symmetrycircuit` to `propagate` as it is."))
+    end
+    return nothing
 end
 
 function Base.show(io::IO, merge::SymmetryMerge)
@@ -139,12 +143,8 @@ function Base.show(io::IO, merge::SymmetryMerge)
     print(io, ")")
 end
 
-# Apply the gate with the coefficient criteria held back (weight and frequency truncation still
-# happen at the gate), count the strings, then merge: `mapterms!` rewrites every string to its
-# canonical form, `mergeandtruncate!` adds up the strings that became equal and drops what the
-# criteria reject. A relative threshold or a term budget needs the coefficients of the merged sum,
-# so the sum is then merged first and truncated afterwards. The truncation keywords and defaults are
-# those of `buildtruncfunc`.
+# We apply the gate with the coefficient criteria held back, record the size of the sum, map every string to its representative, and merge and truncate.
+# A relative threshold or a term budget needs the coefficients of the merged sum, so the sum is then merged before it is truncated.
 function PropagationBase.applymergetruncate!(gate::SymmetryMerge, prop_cache::AbstractPauliPropagationCache;
     min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf, max_sins::Real=Inf,
     min_rel_coeff=nothing, max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
@@ -169,8 +169,8 @@ end
 """
     TrivialSymmetry(nqubits)
 
-The group containing only the identity, under which merging does nothing; the stabilizer of a
-set of gates when no symmetry is left.
+The group containing only the identity, under which merging does nothing.
+It is the stabilizer of a set of gates when no symmetry is left.
 """
 struct TrivialSymmetry <: AbstractSiteSymmetry
     nqubits::Int
@@ -188,11 +188,9 @@ Base.show(io::IO, G::TrivialSymmetry) = print(io, "TrivialSymmetry($(G.nqubits))
     PermutationSymmetry(nqubits)
     PermutationSymmetry(nqubits, classes)
 
-The group of all permutations of the `nqubits` sites (all-to-all connectivity), or, given
-`classes` (disjoint site collections), the subgroup permuting the sites of each class among
-themselves. The orbit of a Pauli string is fixed by how many `X`, `Y` and `Z` it has in each
-class, so the canonical representative sorts each class as `X...X Y...Y Z...Z I...I` and merging
-never enumerates the group.
+The group of all permutations of the `nqubits` sites, as for all-to-all connectivity.
+Given `classes`, disjoint collections of sites, it is the subgroup that permutes the sites of each class among themselves.
+The orbit of a Pauli string is fixed by how many `X`, `Y` and `Z` it has in each class, so the representative sorts each class as `X...X Y...Y Z...Z I...I`, and merging never lists the elements of the group.
 
 # Example
 ```julia
@@ -212,14 +210,21 @@ symmetrymerge(PermutationSymmetry(4, [[1, 2], [3, 4]]), psum)   # only swaps wit
 """
 struct PermutationSymmetry <: AbstractSiteSymmetry
     nqubits::Int
-    classes::Vector{Vector{Int}}   # disjoint, each sorted and of length >= 2, ordered by first site
+    # disjoint, each sorted and of length at least 2, ordered by their first sites
+    classes::Vector{Vector{Int}}
 
     function PermutationSymmetry(nqubits::Integer, classes)
-        nqubits >= 1 || throw(ArgumentError("Need at least one qubit, got $(nqubits)."))
+        if nqubits < 1
+            throw(ArgumentError("Need at least one qubit, got $(nqubits)."))
+        end
         cleaned = [sort!(collect(Int, class)) for class in classes]
         sites = reduce(vcat, cleaned; init=Int[])
-        all(in(1:nqubits), sites) || throw(ArgumentError("The classes $(classes) are not within 1:$(nqubits)."))
-        allunique(sites) || throw(ArgumentError("The classes $(classes) overlap."))
+        if !all(in(1:nqubits), sites)
+            throw(ArgumentError("The classes $(classes) are not within 1:$(nqubits)."))
+        end
+        if !allunique(sites)
+            throw(ArgumentError("The classes $(classes) overlap."))
+        end
         filter!(class -> length(class) >= 2, cleaned)
         return new(Int(nqubits), sort!(cleaned; by=first))
     end
@@ -232,13 +237,17 @@ istrivial(G::PermutationSymmetry) = isempty(G.classes)
 grouporder(G::PermutationSymmetry) = prod(factorial(big(length(class))) for class in G.classes; init=big(1))
 elements(::PermutationSymmetry) = throw(ArgumentError(
     "The elements of a PermutationSymmetry are not listed; use `generators`."))
+
 _isfullgroup(G::PermutationSymmetry) = length(G.classes) == 1 && length(G.classes[1]) == G.nqubits
 _iscontiguous(sites::Vector{Int}) = last(sites) - first(sites) + 1 == length(sites)
 
 function Base.show(io::IO, G::PermutationSymmetry)
-    _isfullgroup(G) && return print(io, "PermutationSymmetry($(G.nqubits))")
-    ranges = [_iscontiguous(c) ? "$(first(c)):$(last(c))" : string(c) for c in G.classes]
-    print(io, "PermutationSymmetry($(G.nqubits), [", join(ranges, ", "), "])")
+    if _isfullgroup(G)
+        print(io, "PermutationSymmetry($(G.nqubits))")
+    else
+        ranges = [_iscontiguous(c) ? "$(first(c)):$(last(c))" : string(c) for c in G.classes]
+        print(io, "PermutationSymmetry($(G.nqubits), [", join(ranges, ", "), "])")
+    end
 end
 
 # adjacent transpositions inside every class generate the Young subgroup
@@ -252,17 +261,18 @@ function generators(G::PermutationSymmetry)
     return gens
 end
 
-# The representative sorts the Paulis inside each class as X...X Y...Y Z...Z I...I. Three
-# implementations of the same map, fastest first: the whole string and contiguous classes as bit
-# blocks (`_permutationcanonicalform` in symmetry_utils.jl), and a general per-site one.
+# The representative sorts the Paulis inside each class as X...X Y...Y Z...Z I...I.
+# The whole string and contiguous classes are sorted as bit blocks, other classes site by site.
 function canonicalform(G::PermutationSymmetry, ::Type{TT}) where {TT<:PauliStringType}
-    _isfullgroup(G) && return _permutationcanonicalform
-    if all(_iscontiguous, G.classes)
+    if _isfullgroup(G)
+        return _permutationcanonicalform
+    elseif all(_iscontiguous, G.classes)
         blocks = Tuple((first(class), last(class)) for class in G.classes)
         return pstr -> _permutationcanonicalform(pstr, blocks)
+    else
+        classes = G.classes
+        return pstr -> _sortwithinclasses(pstr, classes)
     end
-    classes = G.classes
-    return pstr -> _sortwithinclasses(pstr, classes)
 end
 
 function _sortwithinclasses(pstr::TT, classes) where {TT<:PauliStringType}
@@ -275,7 +285,15 @@ function _sortwithinclasses(pstr::TT, classes) where {TT<:PauliStringType}
             num_z += pauli == TT(3)
         end
         for (k, site) in enumerate(sites)
-            pauli = k <= num_x ? TT(1) : k <= num_x + num_y ? TT(2) : k <= num_x + num_y + num_z ? TT(3) : TT(0)
+            pauli = if k <= num_x
+                TT(1)
+            elseif k <= num_x + num_y
+                TT(2)
+            elseif k <= num_x + num_y + num_z
+                TT(3)
+            else
+                TT(0)
+            end
             pstr = _setpaulibits(pstr, pauli, site)
         end
     end
@@ -288,9 +306,8 @@ end
 """
     SiteSymmetry(nqubits, generators; maxorder=100_000)
 
-The group of site permutations generated by `generators`, each a vector `perm` with `perm[i]`
-the image of site `i`. All elements are listed, so this is meant for small groups: point groups,
-products of translations and reflections, the stabilizers inside a layer (subgroups.jl).
+The group of site permutations generated by `generators`, each a vector `perm` with `perm[i]` the image of site `i`.
+All elements are listed, so this is meant for small groups such as point groups, products of translations and reflections, and the stabilizers inside a layer.
 
 # Example
 ```julia
@@ -300,10 +317,13 @@ G = SiteSymmetry(6, [[2, 3, 4, 5, 6, 1], [6, 5, 4, 3, 2, 1]])
 """
 struct SiteSymmetry <: AbstractSiteSymmetry
     nqubits::Int
-    elements::Vector{Vector{Int}}   # closed under composition, identity first
+    # closed under composition, the identity first
+    elements::Vector{Vector{Int}}
 
     function SiteSymmetry(nqubits::Integer, generators; maxorder::Integer=100_000)
-        nqubits >= 1 || throw(ArgumentError("Need at least one qubit, got $(nqubits)."))
+        if nqubits < 1
+            throw(ArgumentError("Need at least one qubit, got $(nqubits)."))
+        end
         return new(Int(nqubits), _closure(nqubits, generators; maxorder))
     end
 
@@ -319,8 +339,8 @@ Base.show(io::IO, G::SiteSymmetry) = print(io, "SiteSymmetry($(G.nqubits), order
     ReflectionSymmetry(nqubits)
     ReflectionSymmetry(nx, ny; axes=(:x, :y))
 
-The reflection group of a chain (`site i <-> nqubits - i + 1`) or of an `nx` x `ny` grid with
-mirrors along the given axes; the groups that [`reflectionmerge`](@ref) merges under.
+The reflection group of a chain, with site `i` mapped to site `nqubits - i + 1`, or of an `nx` x `ny` grid with mirrors along the given axes.
+These are the groups that `reflectionmerge` merges under.
 """
 struct ReflectionSymmetry <: AbstractSiteSymmetry
     nx::Int
@@ -329,8 +349,14 @@ struct ReflectionSymmetry <: AbstractSiteSymmetry
     elements::Vector{Vector{Int}}
 
     function ReflectionSymmetry(nx::Integer, ny::Integer; axes=(:x, :y))
-        (nx >= 1 && ny >= 1) || throw(ArgumentError("Grid sizes must be positive, got nx=$(nx), ny=$(ny)."))
-        axes = axes isa Symbol ? (axes,) : Tuple(axes)
+        if nx < 1 || ny < 1
+            throw(ArgumentError("Grid sizes must be positive, got nx=$(nx), ny=$(ny)."))
+        end
+        axes = if axes isa Symbol
+            (axes,)
+        else
+            Tuple(axes)
+        end
         return new(Int(nx), Int(ny), axes, _closure(nx * ny, _gridreflections(axes, nx, ny); maxorder=8))
     end
 end
@@ -339,8 +365,14 @@ ReflectionSymmetry(nqubits::Integer) = ReflectionSymmetry(nqubits, 1; axes=:x)
 
 nqubits(G::ReflectionSymmetry) = G.nx * G.ny
 elements(G::ReflectionSymmetry) = G.elements
-Base.show(io::IO, G::ReflectionSymmetry) =
-    G.ny == 1 ? print(io, "ReflectionSymmetry($(G.nx))") : print(io, "ReflectionSymmetry($(G.nx), $(G.ny), axes=$(G.axes))")
+
+function Base.show(io::IO, G::ReflectionSymmetry)
+    if G.ny == 1
+        print(io, "ReflectionSymmetry($(G.nx))")
+    else
+        print(io, "ReflectionSymmetry($(G.nx), $(G.ny), axes=$(G.axes))")
+    end
+end
 
 
 ## Translations
@@ -349,16 +381,17 @@ Base.show(io::IO, G::ReflectionSymmetry) =
     TranslationSymmetry(nqubits)
     TranslationSymmetry(nx, ny)
 
-The cyclic translations of a periodic chain, or of a periodic `nx` x `ny` grid with site `(x, y)`
-numbered `(y - 1) * nx + x` as in `rectangletopology`. Merging uses the bit-shift canonical form
-of [`translationmerge`](@ref); the stabilizers inside a layer are [`SiteSymmetry`](@ref) groups.
+The cyclic translations of a periodic chain, or of a periodic `nx` x `ny` grid with site `(x, y)` numbered `(y - 1) * nx + x` as in `rectangletopology`.
+Merging uses the canonical form of `translationmerge`, and the stabilizers inside a layer are `SiteSymmetry` groups.
 """
 struct TranslationSymmetry <: AbstractSiteSymmetry
     nx::Int
     ny::Int
 
     function TranslationSymmetry(nx::Integer, ny::Integer)
-        (nx >= 1 && ny >= 1) || throw(ArgumentError("Grid sizes must be positive, got nx=$(nx), ny=$(ny)."))
+        if nx < 1 || ny < 1
+            throw(ArgumentError("Grid sizes must be positive, got nx=$(nx), ny=$(ny)."))
+        end
         return new(Int(nx), Int(ny))
     end
 end
@@ -367,10 +400,16 @@ TranslationSymmetry(nqubits::Integer) = TranslationSymmetry(nqubits, 1)
 
 nqubits(G::TranslationSymmetry) = G.nx * G.ny
 grouporder(G::TranslationSymmetry) = nqubits(G)
-Base.show(io::IO, G::TranslationSymmetry) =
-    G.ny == 1 ? print(io, "TranslationSymmetry($(G.nx))") : print(io, "TranslationSymmetry($(G.nx), $(G.ny))")
 
-# the site permutation shifting the grid by (dx, dy)
+function Base.show(io::IO, G::TranslationSymmetry)
+    if G.ny == 1
+        print(io, "TranslationSymmetry($(G.nx))")
+    else
+        print(io, "TranslationSymmetry($(G.nx), $(G.ny))")
+    end
+end
+
+# the site permutation that shifts the grid by (dx, dy)
 function _gridshift(G::TranslationSymmetry, dx::Integer, dy::Integer)
     perm = Vector{Int}(undef, nqubits(G))
     for site in 1:nqubits(G)
@@ -384,15 +423,22 @@ elements(G::TranslationSymmetry) = [_gridshift(G, dx, dy) for dy in 0:G.ny-1 for
 
 function generators(G::TranslationSymmetry)
     gens = Vector{Int}[]
-    G.nx > 1 && push!(gens, _gridshift(G, 1, 0))
-    G.ny > 1 && push!(gens, _gridshift(G, 0, 1))
+    if G.nx > 1
+        push!(gens, _gridshift(G, 1, 0))
+    end
+    if G.ny > 1
+        push!(gens, _gridshift(G, 0, 1))
+    end
     return gens
 end
 
 function canonicalform(G::TranslationSymmetry, ::Type{TT}) where {TT<:PauliStringType}
     nq = nqubits(G)
-    G.ny == 1 && return pstr -> _translatetolowestinteger(pstr, nq)
-    nx, ny = G.nx, G.ny
-    main_mask, wrap_mask = _computeshiftleftmasks(TT, nx, ny)
-    return pstr -> _translatetolowestinteger(pstr, nx, ny, main_mask, wrap_mask)
+    if G.ny == 1
+        return pstr -> _translatetolowestinteger(pstr, nq)
+    else
+        nx, ny = G.nx, G.ny
+        main_mask, wrap_mask = _computeshiftleftmasks(TT, nx, ny)
+        return pstr -> _translatetolowestinteger(pstr, nx, ny, main_mask, wrap_mask)
+    end
 end
