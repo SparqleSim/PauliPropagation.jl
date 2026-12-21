@@ -13,7 +13,7 @@ maxabscoeff(thing::Union{AbstractTermSum,AbstractPropagationCache}; thread::Bool
     topkabscoeff(term_sum::AbstractTermSum, k; rtol=0.05, thread=true)
     topkabscoeff(prop_cache::AbstractPropagationCache, k; rtol=0.05, thread=true)
 
-A threshold `t` such that about `k` active coefficients satisfy `abs(coeff) >= t`, within `rtol * k` of `k`.
+A threshold `t` such that about `k` active coefficients satisfy `abs(coeff) >= t`, within `rtol * k` of `k` up to ties.
 It is found by radix select on the bits of the magnitudes, never by sorting: a pass counts them into 65536
 buckets, and the bucket holding the `k`-th largest is split by further passes on the next 16 bits until keeping
 or dropping it lands within `rtol * k` of `k`, at most four passes in all. `rtol=0` is exact up to ties:
@@ -91,4 +91,83 @@ function _countmagnitudes(coeffs, prefix::UInt64, shift::Int, thread::Bool)
     count_chunk!(task_id) = count_into!(view(counts, :, task_id), view(coeffs, task_partitioner[task_id]))
     _eachtask(count_chunk!, n_tasks)
     return vec(sum(counts; dims=2))
+end
+
+
+# The threshold at which `keptat(threshold)`, a term sum or cache truncated at that threshold, keeps between `budget` and
+# 15% more terms, first tried at `start`, in at most 12 tries. When a try keeps too many, the next one is at the
+# coefficient ranked at the middle of that range among those it kept. When a try keeps too few, the threshold goes down.
+# Once tries on both sides are known, the next threshold lies between them. When going down twice adds no term, the
+# budget holds without a threshold, at `min_abs_coeff`.
+function _searchthreshold(keptat::F, start::Float64, budget, min_abs_coeff; thread::Bool) where {F}
+    fewest = budget
+    most = 1.15 * budget
+    # the middle of that range, on a logarithmic scale
+    target = sqrt(fewest * most)
+    # the highest threshold known to keep too many terms and the lowest known to keep too few, with their counts
+    too_many = (threshold=0.0, n_kept=0)
+    too_few = (threshold=Inf, n_kept=0)
+    n_unchanged = 0
+    threshold = start
+    for _ in 1:12
+        kept = keptat(threshold)
+        n_kept = length(kept)
+        if fewest <= n_kept <= most
+            return threshold
+        elseif n_kept > most
+            too_many = (; threshold, n_kept)
+        elseif threshold <= min_abs_coeff
+            return min_abs_coeff
+        else
+            # the steps down in a row that added no term
+            n_unchanged = if n_kept > 0 && n_kept == too_few.n_kept
+                n_unchanged + 1
+            else
+                0
+            end
+            if n_unchanged == 2
+                return min_abs_coeff
+            end
+            too_few = (; threshold, n_kept)
+        end
+
+        next_threshold = if too_many.threshold > 0 && isfinite(too_few.threshold)
+            # the two are too close to tell apart
+            if too_few.threshold < 1.02 * too_many.threshold
+                break
+            end
+            _thresholdbetween(too_many, too_few, target)
+        elseif too_many.n_kept > 0
+            # the coefficient ranked at the target among those this try kept
+            max(1.01 * threshold, topkabscoeff(kept, round(Int, target); rtol=0.0, thread))
+        else
+            # lower by the shortfall, 2 to 8 times, and 64 times when the last step added nothing
+            factor = if n_unchanged > 0
+                64.0
+            else
+                clamp(target / max(n_kept, 1), 2.0, 8.0)
+            end
+            threshold / factor
+        end
+        threshold = max(next_threshold, min_abs_coeff)
+    end
+    # the count jumps across the budget between two close thresholds, or the tries ran out: the lower threshold, unless
+    # it keeps more than twice the most terms allowed and a higher threshold is known
+    if too_many.n_kept > 0 && (too_many.n_kept <= 2 * most || !isfinite(too_few.threshold))
+        return too_many.threshold
+    end
+    return too_few.threshold
+end
+
+# A threshold between one that keeps too many terms and a higher one that keeps too few, where the count would reach
+# `target` if it were a power of the threshold.
+function _thresholdbetween(too_many, too_few, target)
+    log_low = log(too_many.threshold)
+    log_high = log(too_few.threshold)
+    # the power of the threshold through the counts at both ends, and where it reaches the target
+    exponent = log(max(too_few.n_kept, 1) / too_many.n_kept) / (log_high - log_low)
+    log_guess = log_low + log(target / too_many.n_kept) / exponent
+    # within the middle 80% of the interval, on a logarithmic scale
+    margin = 0.1 * (log_high - log_low)
+    return exp(clamp(log_guess, log_low + margin, log_high - margin))
 end

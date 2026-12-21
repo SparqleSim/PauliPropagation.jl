@@ -120,44 +120,45 @@ end
 _rulesof(scratch, plan::LayerPlan) = plan.rules
 
 """
-    _sampleclasses(plan, prop_cache, n_parts; thread=true)
+    _probeclasses(plan, prop_cache, n_hash_groups; thread=true)
 
-The terms and coefficients of about one in `n_parts` of the classes of the sum, with all of their terms.
-A class is picked by the hash of its representative, so the sample does not depend on the coefficients.
+The terms and coefficients of the classes in one of `n_hash_groups` groups of about equal size, with all of their terms.
+The classes are grouped by the hash of their representative, so which classes are probed does not depend on the
+coefficients.
 """
-function _sampleclasses(plan::LayerPlan, prop_cache::AbstractPropagationCache, n_parts::Int; thread::Bool=true)
+function _probeclasses(plan::LayerPlan, prop_cache::AbstractPropagationCache, n_hash_groups::Int; thread::Bool=true)
     TT = termtype(prop_cache)
     CT = coefftype(prop_cache)
     storage = StorageType(prop_cache)
-    # the classes whose hash lies in the lowest `n_parts`-th of all hashes
-    largest_hash = typemax(UInt64) ÷ UInt64(n_parts)
+    # the classes whose hash lies in the lowest `n_hash_groups`-th of all hashes
+    largest_hash = typemax(UInt64) ÷ UInt64(n_hash_groups)
     workspace = _takeworkspace(TT, CT, ClassScratch{TT,CT})
     try
         # the sum is read by the tasks of a pass, which leaves an array sum room for the pass that follows
         sources = _passsources(storage, prop_cache, workspace, thread)
-        sampled_terms = [TT[] for _ in sources]
-        sampled_coeffs = [CT[] for _ in sources]
-        function sample_source!(source_id)
+        probe_terms = [TT[] for _ in sources]
+        probe_coeffs = [CT[] for _ in sources]
+        function probe_source!(source_id)
             source, _ = sources[source_id]
-            _samplesource!(sampled_terms[source_id], sampled_coeffs[source_id], plan, source, largest_hash)
+            _probesource!(probe_terms[source_id], probe_coeffs[source_id], plan, source, largest_hash)
         end
-        _eachsource(sample_source!, storage, prop_cache, length(sources), thread)
-        return reduce(vcat, sampled_terms), reduce(vcat, sampled_coeffs)
+        _eachsource(probe_source!, storage, prop_cache, length(sources), thread)
+        return reduce(vcat, probe_terms), reduce(vcat, probe_coeffs)
     finally
         _putbackworkspace!(workspace)
     end
 end
 
-# adds the terms of `source` whose class is in the sample, with their coefficients
-function _samplesource!(sampled_terms, sampled_coeffs, plan::LayerPlan, source, largest_hash::UInt64)
+# adds the terms of `source` whose class is probed, with their coefficients
+function _probesource!(probe_terms, probe_coeffs, plan::LayerPlan, source, largest_hash::UInt64)
     for (term, coeff) in source
-        # a class is in the sample when the hash of its representative is small enough
+        # a class is probed when the hash of its representative is small enough
         if _classhash(_classrepresentative(plan, term)) % UInt64 <= largest_hash
-            push!(sampled_terms, term)
-            push!(sampled_coeffs, coeff)
+            push!(probe_terms, term)
+            push!(probe_coeffs, coeff)
         end
     end
-    return sampled_terms
+    return probe_terms
 end
 
 # The scratch of a task of a layer pass: a cache over a hashed sum, into which the task loads the classes it applies the

@@ -653,12 +653,12 @@ end
     @test PP._layerroute(layers[1], cache; max_terms, min_rel_coeff=1e-3) === PB._applygatesonebyone!
     @test PP._layerroute(GateLayer(Gate[CliffordGate(:H, 1), CliffordGate(:H, 2)]), cache; max_terms) === PB._applygatesonebyone!
 
-    # the sample holds whole classes, about one in four of them here
+    # the probe holds whole classes, about one in four of them here
     plan = PP._preparelayer(PP._rotationsandangles(layers[1], thetas[1])..., cache)
-    sample_terms, _ = PB._sampleclasses(plan, cache, 4)
-    sampled_classes = Set(PB._classrepresentative(plan, term) for term in sample_terms)
-    @test count(term -> PB._classrepresentative(plan, term) in sampled_classes, paulis(dense)) == length(sample_terms)
-    @test 0.15 < length(sample_terms) / length(dense) < 0.35
+    probe_terms, _ = PB._probeclasses(plan, cache, 4)
+    probe_classes = Set(PB._classrepresentative(plan, term) for term in probe_terms)
+    @test count(term -> PB._classrepresentative(plan, term) in probe_classes, paulis(dense)) == length(probe_terms)
+    @test 0.15 < length(probe_terms) / length(dense) < 0.35
 
     # the pass truncates where it keeps not much more than the budget
     threshold = PP._budgetthreshold(plan, cache, max_terms; min_abs_coeff=0.0, max_weight=Inf, max_freq=Inf, max_sins=Inf,

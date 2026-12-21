@@ -60,8 +60,8 @@ _hasrotationpath(layer::GateLayer, prop_cache::AbstractPropagationCache) =
     all(_isrotation, layer.gates) && PropagationBase._canapplylayer(prop_cache)
 
 # Applies the rotations of the layer in one pass over the sum, class by class, truncating after every rotation.
-# With a term budget, the pass truncates below a threshold found on a sample of the classes, and the Pauli strings with
-# the `max_terms` largest coefficients are kept after it.
+# With a term budget, the pass truncates below a threshold found on some of the classes, and about `max_terms` Pauli
+# strings, those with the largest coefficients, are kept after it.
 function _applyrotationlayer!(layer::GateLayer, prop_cache::AbstractPropagationCache, params;
     min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf, max_sins::Real=Inf, min_rel_coeff=nothing,
     max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
@@ -102,17 +102,17 @@ end
 ### A term budget in one pass
 
 # A layer of rotations applies a term budget in one pass once the sum and the budget hold at least this many Pauli
-# strings, enough for a sample of the classes to tell the threshold. Smaller sums and budgets apply the gates one by
-# one.
+# strings, enough for the probe classes to tell the threshold. Smaller sums and budgets apply the gates one by one.
 const _MIN_TERMS_FOR_BUDGET_PASS = 16384
 
-# The sample holds one in at most this many classes, and at least about this many Pauli strings.
-const _MAX_SAMPLE_PARTS = 32
-const _MIN_SAMPLE_TERMS = 4096
+# The classes are split into at most this many groups by hash, one of which is probed, with at least about this many
+# Pauli strings.
+const _MAX_HASH_GROUPS = 32
+const _MIN_PROBE_TERMS = 4096
 
 # The threshold below which one pass of the layer truncates after every rotation so that it keeps about `max_terms`
-# Pauli strings, and at least `min_abs_coeff`. It is found by applying the layer to a sample of the classes of the sum
-# at several thresholds.
+# Pauli strings, and at least `min_abs_coeff`. It is found by applying the layer to the classes of one group by hash, the
+# probe, at several thresholds.
 function _budgetthreshold(plan, prop_cache::AbstractPropagationCache, max_terms;
     min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread::Bool)
 
@@ -120,101 +120,24 @@ function _budgetthreshold(plan, prop_cache::AbstractPropagationCache, max_terms;
     # the search starts at the `max_terms`-th largest coefficient before the layer, or near the smallest one of fewer
     start = max(min_abs_coeff, topkabscoeff(prop_cache, max(1, min(n_terms - 1, max_terms)); rtol=0.0, thread))
 
-    n_parts = clamp(n_terms ÷ _MIN_SAMPLE_TERMS, 1, _MAX_SAMPLE_PARTS)
-    sample_terms, sample_coeffs = PropagationBase._sampleclasses(plan, prop_cache, n_parts; thread)
-    # without a sample, the threshold of the budget before the layer
-    if isempty(sample_terms)
+    n_hash_groups = clamp(n_terms ÷ _MIN_PROBE_TERMS, 1, _MAX_HASH_GROUPS)
+    probe_terms, probe_coeffs = PropagationBase._probeclasses(plan, prop_cache, n_hash_groups; thread)
+    # without a probe, the threshold of the budget before the layer
+    if isempty(probe_terms)
         return start
     end
-    # the sample's part of the budget is its part of the Pauli strings
-    sample_budget = length(sample_terms) / n_terms * max_terms
+    # the probe's part of the budget is its part of the Pauli strings
+    probe_budget = length(probe_terms) / n_terms * max_terms
 
     nq = nqubits(prop_cache)
-    function applytosample(threshold)
-        sample = PropagationCache(VectorPauliSum(nq, copy(sample_terms), copy(sample_coeffs)))
-        truncfunc = buildtruncfunc(sample;
+    function applytoprobe(threshold)
+        probe = PropagationCache(VectorPauliSum(nq, copy(probe_terms), copy(probe_coeffs)))
+        truncfunc = buildtruncfunc(probe;
             min_abs_coeff=threshold, max_weight, max_freq, max_sins, customtruncfunc, thread)
-        PropagationBase._applypass!(sample, plan, truncfunc; thread)
-        return sample
+        PropagationBase._applypass!(probe, plan, truncfunc; thread)
+        return probe
     end
-    return _searchthreshold(applytosample, Float64(start), sample_budget, min_abs_coeff; thread)
-end
-
-# The threshold at which `applytosample` keeps between `sample_budget` and 15% more Pauli strings, first tried at `start`.
-# When a try keeps too many, the next one is at the coefficient ranked at the budget among those it kept. When a try
-# keeps too few, the threshold goes down. Once tries on both sides are known, the next threshold lies between them.
-# When going down twice adds no Pauli string, the layer stays within the budget without a threshold, at `min_abs_coeff`.
-function _searchthreshold(applytosample::F, start::Float64, sample_budget, min_abs_coeff; thread::Bool) where {F}
-    fewest = sample_budget
-    most = 1.15 * sample_budget
-    # the middle of that range, on a logarithmic scale
-    target = sqrt(fewest * most)
-    # the highest threshold known to keep too many Pauli strings and the lowest known to keep too few, with their counts
-    too_many = (threshold=0.0, n_kept=0)
-    too_few = (threshold=Inf, n_kept=0)
-    n_unchanged = 0
-    threshold = start
-    for _ in 1:12
-        sample = applytosample(threshold)
-        n_kept = length(sample)
-        if fewest <= n_kept <= most
-            return threshold
-        elseif n_kept > most
-            too_many = (; threshold, n_kept)
-        elseif threshold <= min_abs_coeff
-            return min_abs_coeff
-        else
-            # the steps down in a row that added no Pauli string
-            n_unchanged = if n_kept > 0 && n_kept == too_few.n_kept
-                n_unchanged + 1
-            else
-                0
-            end
-            if n_unchanged == 2
-                return min_abs_coeff
-            end
-            too_few = (; threshold, n_kept)
-        end
-
-        next_threshold = if too_many.threshold > 0 && isfinite(too_few.threshold)
-            # the two are too close to tell apart
-            if too_few.threshold < 1.02 * too_many.threshold
-                break
-            end
-            _thresholdbetween(too_many, too_few, target)
-        elseif too_many.n_kept > 0
-            # the coefficient ranked at the target among those this try kept
-            max(1.01 * threshold, topkabscoeff(sample, round(Int, target); rtol=0.0, thread))
-        else
-            # lower by the shortfall, 2 to 8 times, and 64 times when the last step added nothing
-            factor = if n_unchanged > 0
-                64.0
-            else
-                clamp(target / max(n_kept, 1), 2.0, 8.0)
-            end
-            threshold / factor
-        end
-        threshold = max(next_threshold, min_abs_coeff)
-    end
-    # the count jumps across the budget between two close thresholds, or the tries ran out: the lower threshold, unless
-    # it keeps more than twice the budget
-    if too_many.n_kept > 0 && (too_many.n_kept <= 2 * most || !isfinite(too_few.threshold))
-        return too_many.threshold
-    end
-    return too_few.threshold
-end
-
-# A threshold between one that keeps too many Pauli strings and a higher one that keeps too few, where the count would
-# reach `target` if it were a power of the threshold.
-function _thresholdbetween(too_many, too_few, target)
-    log_low = log(too_many.threshold)
-    log_high = log(too_few.threshold)
-    # the power of the threshold through the counts at both ends, and where it reaches the target
-    exponent = log(max(too_few.n_kept, 1) / too_many.n_kept) / (log_high - log_low)
-    log_guess = log_low + log(target / too_many.n_kept) / exponent
-    # within the middle 80% of the interval, on a logarithmic scale
-    margin = 0.1 * (log_high - log_low)
-    return exp(clamp(log_guess, log_low + margin, log_high - margin))
+    return PropagationBase._searchthreshold(applytoprobe, Float64(start), probe_budget, min_abs_coeff; thread)
 end
 
 

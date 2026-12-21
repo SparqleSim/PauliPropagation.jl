@@ -91,7 +91,7 @@ Unlike the gates one after the other, a layer applied class by class also merges
 A `VectorPauliSum` is left without duplicate Pauli strings, but unsorted.
 Other layers, such as layers of imaginary-time rotations, which normalize the whole sum, sums with coefficients that a layer is not applied to in one pass, and truncation by `min_rel_coeff` apply the gates one after the other.
 A term budget `max_terms` is applied to a layer of Pauli rotations in one pass once the sum and the budget hold at least 16384 Pauli strings.
-The pass truncates below a threshold found by applying the layer to a sample of its classes, and the Pauli strings with the `max_terms` largest coefficients are kept after it.
+The pass truncates below a threshold found by applying the layer to some of its classes, picked by hash, and about `max_terms` Pauli strings, those with the largest absolute coefficients, are kept after it.
 Other layers and smaller sums apply the gates of a layer with a term budget one after the other.
 """
 function PropagationBase.applymergetruncate!(layer::GateLayer, prop_cache::AbstractPauliPropagationCache, params; kwargs...)
