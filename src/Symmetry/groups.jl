@@ -15,8 +15,7 @@ A finite group of permutations of the qubit sites. A subtype provides `nqubits(G
 `elements(G)`, all its permutations with the identity first, and may override what is derived
 from them: `generators` (all but the identity), `grouporder` (their number), `istrivial` (order
 1), `canonicalform(G, TT)` (the smallest image of a Pauli string) and the stabilizer in
-subgroups.jl. Two groups are equal when they have the same qubit count and the same elements,
-whatever their types. Concrete groups: [`PermutationSymmetry`](@ref), [`TranslationSymmetry`](@ref),
+subgroups.jl. Concrete groups: [`PermutationSymmetry`](@ref), [`TranslationSymmetry`](@ref),
 [`ReflectionSymmetry`](@ref), [`SiteSymmetry`](@ref) and [`TrivialSymmetry`](@ref).
 """
 abstract type AbstractSiteSymmetry end
@@ -31,11 +30,6 @@ generators(G::AbstractSiteSymmetry) = elements(G)[2:end]
 grouporder(G::AbstractSiteSymmetry) = length(elements(G))
 # a function mapping a Pauli string of type TT to a fixed representative of its G-orbit
 canonicalform(G::AbstractSiteSymmetry, ::Type) = _lowestimagemapper(elements(G)[2:end])
-
-# groups of different types can be equal; the hash uses what every group can provide cheaply
-Base.:(==)(G1::AbstractSiteSymmetry, G2::AbstractSiteSymmetry) =
-    nqubits(G1) == nqubits(G2) && grouporder(G1) == grouporder(G2) && Set(elements(G1)) == Set(elements(G2))
-Base.hash(G::AbstractSiteSymmetry, h::UInt) = hash((nqubits(G), grouporder(G)), h)
 
 _checknqubits(G::AbstractSiteSymmetry, thing) =
     nqubits(G) == nqubits(thing) || throw(ArgumentError(
@@ -77,8 +71,8 @@ A gate that applies `gate`, a rotation or any other gate, and then merges the Pa
 propagates. `gate` takes no parameter (it is frozen with its angle, or static), so neither does
 the merge gate, and the merge gate acts on every qubit, so no gate is moved past it.
 Coefficient truncation is applied after the merge rather than to the single strings the gate
-produced, and a relative threshold `min_rel_coeff` is a fraction of the largest coefficient after
-the merge. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
+produced, a relative threshold `min_rel_coeff` is a fraction of the largest coefficient after
+the merge, and a term budget `max_terms` counts the Pauli strings after the merge. The size of the sum before the merge is counted as well, so `@countpaulis` holds two
 entries per merge gate and `@peakpaulis` reports the largest sum ever held.
 
 A planned merge records its picture (`heisenberg=true` or `false`). Conversion to that
@@ -148,23 +142,23 @@ end
 # Apply the gate with the coefficient criteria held back (weight and frequency truncation still
 # happen at the gate), count the strings, then merge: `mapterms!` rewrites every string to its
 # canonical form, `mergeandtruncate!` adds up the strings that became equal and drops what the
-# criteria reject. A relative threshold needs the largest coefficient of the merged sum, so the
-# sum is then merged first and truncated afterwards. The truncation keywords and defaults are
+# criteria reject. A relative threshold or a term budget needs the coefficients of the merged sum,
+# so the sum is then merged first and truncated afterwards. The truncation keywords and defaults are
 # those of `buildtruncfunc`.
 function PropagationBase.applymergetruncate!(gate::SymmetryMerge, prop_cache::AbstractPauliPropagationCache;
     min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf, max_sins::Real=Inf,
-    min_rel_coeff=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
+    min_rel_coeff=nothing, max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
 
     _checknqubits(gate.group, prop_cache)
     applymergetruncate!(gate.gate, prop_cache; min_abs_coeff=0.0, max_weight, max_freq, max_sins, thread, kwargs...)
     PropagationBase._recordsize!(prop_cache)
     mapterms!(canonicalform(gate.group, paulitype(prop_cache)), prop_cache; thread)
-    if isnothing(min_rel_coeff)
+    if isnothing(min_rel_coeff) && isnothing(max_terms)
         truncfunc = buildtruncfunc(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread)
         mergeandtruncate!(truncfunc, prop_cache; thread)
     else
         merge!(prop_cache; thread)
-        truncate!(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
+        truncate!(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, max_terms, customtruncfunc, thread)
     end
     return
 end
@@ -238,22 +232,6 @@ istrivial(G::PermutationSymmetry) = isempty(G.classes)
 grouporder(G::PermutationSymmetry) = prod(factorial(big(length(class))) for class in G.classes; init=big(1))
 elements(::PermutationSymmetry) = throw(ArgumentError(
     "The elements of a PermutationSymmetry are not listed; use `generators`."))
-Base.:(==)(G1::PermutationSymmetry, G2::PermutationSymmetry) = G1.nqubits == G2.nqubits && G1.classes == G2.classes
-
-# a listed group equals a PermutationSymmetry if it has the same order and all its elements
-# permute the sites within the classes
-Base.:(==)(G1::PermutationSymmetry, G2::AbstractSiteSymmetry) =
-    nqubits(G1) == nqubits(G2) && grouporder(G1) == grouporder(G2) && all(perm -> _preservesclasses(G1, perm), elements(G2))
-Base.:(==)(G1::AbstractSiteSymmetry, G2::PermutationSymmetry) = G2 == G1
-
-function _preservesclasses(G::PermutationSymmetry, perm)
-    class_of = zeros(Int, G.nqubits)
-    for (k, class) in enumerate(G.classes), site in class
-        class_of[site] = k
-    end
-    return all(class_of[site] == class_of[perm[site]] && (class_of[site] != 0 || perm[site] == site) for site in 1:G.nqubits)
-end
-
 _isfullgroup(G::PermutationSymmetry) = length(G.classes) == 1 && length(G.classes[1]) == G.nqubits
 _iscontiguous(sites::Vector{Int}) = last(sites) - first(sites) + 1 == length(sites)
 

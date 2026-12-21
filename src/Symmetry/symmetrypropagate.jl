@@ -425,46 +425,6 @@ end
 
 ## Propagation
 
-# the keywords of `symmetrypropagate`, and those that `propagate` and the gates of the library take
-const _KNOWN_KEYWORDS = (:heisenberg, :order, :subgroups, :check,
-    :min_abs_coeff, :max_weight, :max_freq, :max_sins, :min_rel_coeff, :customtruncfunc, :thread, :fused)
-
-# Every other keyword is passed on to the gates, which ignore what they do not know, so that a
-# misspelled keyword would do nothing without a word. A keyword that is nearly a known one is
-# therefore refused. Anything else may be meant for a gate of the caller's own and passes.
-function _checkkeywords(kwargs)
-    for key in keys(kwargs)
-        key in _KNOWN_KEYWORDS && continue
-        for known in _KNOWN_KEYWORDS
-            distance = _editdistance(string(key), string(known))
-            if distance <= 1 || (distance == 2 && length(string(known)) >= 8)
-                throw(ArgumentError("Unknown keyword `$(key)`; did you mean `$(known)`?"))
-            end
-        end
-    end
-    return nothing
-end
-
-# the number of edits that turn one word into the other: a character inserted, deleted or
-# replaced, or two neighbouring characters swapped
-function _editdistance(a::AbstractString, b::AbstractString)
-    a, b = collect(a), collect(b)
-    # the distances between a prefix of `a` and every prefix of `b`, for the last two prefixes of `a`
-    before, row = Int[], collect(0:length(b))
-    for i in eachindex(a)
-        next = similar(row)
-        next[1] = i
-        for j in eachindex(b)
-            next[j+1] = min(row[j+1] + 1, next[j] + 1, row[j] + (a[i] != b[j]))
-            if i > 1 && j > 1 && a[i] == b[j-1] && a[i-1] == b[j]
-                next[j+1] = min(next[j+1], before[j-1] + 1)
-            end
-        end
-        before, row = row, next
-    end
-    return row[end]
-end
-
 """
     symmetrypropagate(G::AbstractSiteSymmetry, circuit, psum, thetas=nothing; kwargs...)
     symmetrypropagate!(G::AbstractSiteSymmetry, circuit, psum, thetas=nothing; kwargs...)
@@ -480,10 +440,7 @@ as it is. As with any symmetry merge, the returned sum is to be contracted with
 `G`-invariant states only.
 
 The keywords `order`, `subgroups` and `check` are those of `symmetrycircuit`, `heisenberg` is as
-in `propagate`, and all others, e.g. `min_abs_coeff` or `thread`, are passed on to the gates. A
-keyword that is nearly one of these, e.g. `subgroup` or `chekc`, is refused as misspelled, since
-the gates would ignore it: one edit away (a letter added, dropped or replaced, or two
-neighbours swapped), or two edits for the names of eight or more letters.
+in `propagate`, and all others, e.g. `min_abs_coeff` or `thread`, are passed on to the gates.
 
 # Example
 ```julia
@@ -515,7 +472,6 @@ overlapwithplus(merged) ≈ overlapwithplus(propagate(circuit, psum, thetas))
 """
 function symmetrypropagate!(G::AbstractSiteSymmetry, circuit, thing, thetas=nothing;
     heisenberg::Bool=true, order=:auto, subgroups::Bool=true, check::Bool=true, kwargs...)
-    _checkkeywords(kwargs)
     _checknqubits(G, thing)
     plan = symmetrycircuit(G, circuit, thetas; heisenberg, order, subgroups, check)
     return propagate!(plan, thing; heisenberg, kwargs...)
@@ -523,7 +479,6 @@ end
 
 function symmetrypropagate(G::AbstractSiteSymmetry, circuit, thing, thetas=nothing;
     heisenberg::Bool=true, order=:auto, subgroups::Bool=true, check::Bool=true, kwargs...)
-    _checkkeywords(kwargs)
     _checknqubits(G, thing)
     plan = symmetrycircuit(G, circuit, thetas; heisenberg, order, subgroups, check)
     # `propagate` has no out-of-place method for a cache

@@ -8,6 +8,9 @@ PP._toheisenberg(::_SPMergeOnConversion) = SymmetryMerge(PermutationSymmetry(2),
 # all elements of a group, also for a PermutationSymmetry (which does not list them itself)
 _sp_elements(G) = G isa PermutationSymmetry ? PP._closure(nqubits(G), PP.generators(G); maxorder=10^6) : PP.elements(G)
 
+# whether two groups act on the same qubits with the same elements
+_sp_samegroup(G1, G2) = nqubits(G1) == nqubits(G2) && Set(_sp_elements(G1)) == Set(_sp_elements(G2))
+
 _sp_alltoall(nq) = [(i, j) for i in 1:nq for j in i+1:nq]
 
 # the gate of an entry of a plan, the groups of its merges, and the plan of one layer in the order
@@ -69,7 +72,7 @@ end
     @test_throws ArgumentError SiteSymmetry(6, [[1, 2, 3]])
     @test_throws ArgumentError SiteSymmetry(6, [[2, 1, 3, 4, 5, 6], [2, 3, 4, 5, 6, 1]]; maxorder=100)   # S_6 is too large
 
-    @test ReflectionSymmetry(6) == SiteSymmetry(6, [mirror])
+    @test _sp_samegroup(ReflectionSymmetry(6), SiteSymmetry(6, [mirror]))
     @test PP.grouporder(ReflectionSymmetry(3, 2)) == 4
     @test PP.grouporder(ReflectionSymmetry(3, 2; axes=:x)) == 2
     @test nqubits(ReflectionSymmetry(3, 2)) == 6
@@ -77,7 +80,7 @@ end
     T = TranslationSymmetry(6)
     @test PP.grouporder(T) == 6
     @test length(PP.elements(T)) == 6
-    @test SiteSymmetry(6, PP.generators(T)) == SiteSymmetry(6, [shift])
+    @test _sp_samegroup(SiteSymmetry(6, PP.generators(T)), SiteSymmetry(6, [shift]))
     @test PP.grouporder(TranslationSymmetry(3, 2)) == 6
     @test length(PP.generators(TranslationSymmetry(3, 2))) == 2
     @test PP.istrivial(TranslationSymmetry(1))
@@ -91,7 +94,7 @@ end
     @test PP.grouporder(Y) == 4
     @test Set(_sp_elements(Y)) == Set([[1, 2, 3, 4], [2, 1, 3, 4], [1, 2, 4, 3], [2, 1, 4, 3]])
     @test_throws ArgumentError PP.elements(S4)
-    @test PermutationSymmetry(4, [[2, 1], [3], Int[]]) == PermutationSymmetry(4, [[1, 2]])
+    @test PermutationSymmetry(4, [[2, 1], [3], Int[]]).classes == [[1, 2]]
     @test PP.istrivial(PermutationSymmetry(4, [[1], [2]]))
     @test_throws ArgumentError PermutationSymmetry(4, [[1, 2], [2, 3]])
     @test_throws ArgumentError PermutationSymmetry(4, [[1, 5]])
@@ -138,17 +141,6 @@ end
     add!(bigt, [:X, :Z], [2, 1])
     @test length(symmetrymerge(TranslationSymmetry(40), bigt)) == 1
 
-    # groups of different types compare and hash consistently
-    @test PermutationSymmetry(2) == SiteSymmetry(2, [[2, 1]])
-    @test SiteSymmetry(2, [[2, 1]]) == PermutationSymmetry(2)
-    @test PermutationSymmetry(4, [[1, 2]]) != TranslationSymmetry(4)
-    @test PermutationSymmetry(4) != PP.TrivialSymmetry(4)
-    @test PermutationSymmetry(4, Vector{Int}[]) == PP.TrivialSymmetry(4)
-    @test hash(PermutationSymmetry(2)) == hash(SiteSymmetry(2, [[2, 1]]))
-    @test length(Set([PermutationSymmetry(4, [[1, 2], [3, 4]]), PermutationSymmetry(4, [[3, 4], [1, 2]])])) == 1
-    @test length(Set([SiteSymmetry(3, [[2, 3, 1]]), SiteSymmetry(3, [[3, 1, 2]])])) == 1
-    @test length(Set([TranslationSymmetry(4), TranslationSymmetry(4, 1), PP.TrivialSymmetry(4)])) == 2
-    @test occursin("AbstractSiteSymmetry", string(@doc symmetrymerge!))
 end
 
 
@@ -160,12 +152,12 @@ end
     @test PP.stabilizer(T, bonds, th) == T
     @test PP.stabilizer(T, bonds[1:7], th[1:7]) != T
     @test PP.stabilizer(T, bonds, [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2]) != T
-    @test PP.stabilizer(T, bonds[1:1], th[1:1]) == PP.TrivialSymmetry(nq)
-    @test PP.stabilizer(T, bonds[[1, 5]], th[[1, 5]]) == SiteSymmetry(nq, [[5, 6, 7, 8, 1, 2, 3, 4]])
-    @test PP.stabilizer(T, bonds[[1, 3, 5, 7]], th[[1, 3, 5, 7]]) == SiteSymmetry(nq, [[3, 4, 5, 6, 7, 8, 1, 2]])
+    @test PP.stabilizer(T, bonds[1:1], th[1:1]) isa PP.TrivialSymmetry
+    @test _sp_samegroup(PP.stabilizer(T, bonds[[1, 5]], th[[1, 5]]), SiteSymmetry(nq, [[5, 6, 7, 8, 1, 2, 3, 4]]))
+    @test _sp_samegroup(PP.stabilizer(T, bonds[[1, 3, 5, 7]], th[[1, 3, 5, 7]]), SiteSymmetry(nq, [[3, 4, 5, 6, 7, 8, 1, 2]]))
     # frozen rotations carry their angles
-    @test PP.stabilizer(T, [PauliRotation([:Z, :Z], [1, 2], 0.1), PauliRotation([:Z, :Z], [5, 6], 0.1)]) ==
-          SiteSymmetry(nq, [[5, 6, 7, 8, 1, 2, 3, 4]])
+    @test _sp_samegroup(PP.stabilizer(T, [PauliRotation([:Z, :Z], [1, 2], 0.1), PauliRotation([:Z, :Z], [5, 6], 0.1)]),
+          SiteSymmetry(nq, [[5, 6, 7, 8, 1, 2, 3, 4]]))
     @test_throws ArgumentError PP.stabilizer(T, bonds)                 # angles missing
     @test_throws ArgumentError PP.stabilizer(T, bonds, th[1:3])
     @test_throws ArgumentError PP.stabilizer(T, [CliffordGate(:CNOT, [1, 2])])
@@ -192,11 +184,11 @@ end
     end
     @test PP.stabilizer(S, gates, th) == S
     @test PP.stabilizer(S, gates[1:9], th[1:9]) != S
-    @test PP.stabilizer(S, gates[[1, 8]], th[[1, 8]]) == PermutationSymmetry(nq, [[1, 2], [3, 4]])    # (1,2),(3,4): swaps within the pairs
+    @test PP.stabilizer(S, gates[[1, 8]], th[[1, 8]]).classes == [[1, 2], [3, 4]]    # (1,2),(3,4): swaps within the pairs
 
     # a single gate is promoted to a layer
-    @test PP.stabilizer(TranslationSymmetry(3), PauliRotation(:X, 1), 0.1) == PP.TrivialSymmetry(3)
-    @test PP.stabilizer(TranslationSymmetry(3), PauliRotation(:X, 1, 0.1)) == PP.TrivialSymmetry(3)
+    @test PP.stabilizer(TranslationSymmetry(3), PauliRotation(:X, 1), 0.1) isa PP.TrivialSymmetry
+    @test PP.stabilizer(TranslationSymmetry(3), PauliRotation(:X, 1, 0.1)) isa PP.TrivialSymmetry
 end
 
 
@@ -238,7 +230,7 @@ end
     plan, groups = _sp_plan(S, gates, fill(0.2, length(gates)))
     @test [PP._rotationof(_sp_gate(entry)).qinds for entry in plan] == [[p...] for p in pairs]     # :auto sorts lexicographically
     @test groups[end] == S
-    @test groups[1] == PermutationSymmetry(nq, [[1, 2], [3, 4, 5, 6]])
+    @test groups[1].classes == [[1, 2], [3, 4, 5, 6]]
     @test_throws ArgumentError symmetrycircuit(S, gates, fill(0.2, length(gates)); order=:orbits)
 
     # classes that do not lie next to each other are walked like neighbouring ones: two species on
@@ -271,7 +263,7 @@ end
     @test isperm(_sp_firstqubit(plan))
     @test count(!PP.istrivial, groups[1:end-1]) >= 20
     @test PP.grouporder(groups[32]) == 32
-    @test groups[end] == TranslationSymmetry(nq)
+    @test groups[end] === TranslationSymmetry(nq)
     # two orbits of gates: the second starts once the first is complete
     fields = [PauliRotation(:X, i) for i in 1:8]
     bonds8 = [PauliRotation([:Z, :Z], [i, mod1(i + 1, 8)]) for i in 1:8]
@@ -364,7 +356,7 @@ end
     obs4 = _sp_observable(4)
     @test _sp_maxdiff(symmetrypropagate(PermutationSymmetry(4), given, obs4, given_thetas; min_abs_coeff=0.0),
         permutationmerge(propagate(flat, obs4, flat_thetas; min_abs_coeff=0.0))) < 1e-12
-    @test count(==(PermutationSymmetry(4)), _sp_groups(symmetrycircuit(PermutationSymmetry(4), given, given_thetas))) == 3
+    @test count(group -> group.classes == [[1, 2, 3, 4]], _sp_groups(symmetrycircuit(PermutationSymmetry(4), given, given_thetas))) == 3
     frozen = freeze(circuit, thetas)
     @test _sp_maxdiff(symmetrypropagate(S, frozen, obs; min_abs_coeff=0.0), reference) < 1e-12
 
@@ -425,7 +417,7 @@ end
     @test PP.stabilizer(S, layered[1], layered_thetas[1]) == S
     @test PP.stabilizer(S, freeze(layered, layered_thetas)[1]) == S
     @test PP.stabilizer(S, circuit[1:15], thetas[1:15]) == S
-    @test PP.stabilizer(S, circuit[1], 0.1) == PermutationSymmetry(nq, [[1, 2], [3, 4, 5, 6]])
+    @test PP.stabilizer(S, circuit[1], 0.1).classes == [[1, 2], [3, 4, 5, 6]]
     @test_throws ArgumentError PP.stabilizer(S, [CliffordGate(:H, 1)])
     @test_throws ArgumentError PP.stabilizer(S, circuit[1:15], thetas[1:3])
     @test_throws ArgumentError PP.stabilizer(S, freeze(layered, layered_thetas)[1], layered_thetas[1])   # a frozen layer carries its angles
@@ -579,14 +571,6 @@ end
     @test PP._permutationtext([2, 3, 1]) == "the site permutation [2, 3, 1]"
     # a layer given in the circuit that does not commute
     @test_throws ArgumentError symmetrypropagate(S, [GateLayer(circuit; guaranteed_commutes=true)], obs, [fill(0.1, countparameters(circuit))])
-    # a misspelled keyword is refused, since the gates would ignore it; a keyword unlike any known one passes on
-    for typo in (:subgroup, :min_abs_coef, :max_wieght, :threads, :Check, :chekc, :thraed, :ordre, :fuesd)
-        @test_throws ArgumentError symmetrypropagate(S, circuit, obs, fill(0.1, countparameters(circuit)); typo => 1)
-        @test_throws ArgumentError symmetrypropagate!(S, circuit, deepcopy(obs), fill(0.1, countparameters(circuit)); typo => 1)
-    end
-    @test PP._checkkeywords((; min_abs_coeff=0.0, thread=false, fused=true, strength=2)) === nothing
-    @test PP._editdistance("subgroup", "subgroups") == 1 && PP._editdistance("max_wieght", "max_weight") == 1 && PP._editdistance("", "abc") == 3
-    @test PP._editdistance("kitten", "sitting") == 3 && PP._editdistance("ca", "abc") == 3 && PP._editdistance("check", "check") == 0
     # an explicit order of the wrong length
     @test_throws ArgumentError symmetrypropagate(S, circuit, obs, fill(0.1, countparameters(circuit)); order=[1, 2, 3])
     # a plan is a circuit of its own, not an input for another plan, also inside a layer
@@ -774,6 +758,13 @@ end
     mergedfirst = symmetrymerge(S6, propagate([zz34], relsum; min_abs_coeff=0.0))
     PB.truncate!(mergedfirst; min_rel_coeff=0.3)
     @test length(fromdict) == length(fromvector) == length(mergedfirst) == 1
+    @test _sp_maxdiff(fromdict, mergedfirst) < 1e-12 && _sp_maxdiff(fromvector, mergedfirst) < 1e-12
+    # a term budget counts the strings after the merge: the merged X string and the ZZ string fill a budget of two
+    fromdict = propagate([SymmetryMerge(S6, zz34)], relsum; max_terms=2)
+    fromvector = PauliSum(propagate([SymmetryMerge(S6, zz34)], VectorPauliSum(relsum); max_terms=2))
+    mergedfirst = symmetrymerge(S6, propagate([zz34], relsum; min_abs_coeff=0.0))
+    PB.truncate!(mergedfirst; max_terms=2)
+    @test length(fromdict) == length(fromvector) == length(mergedfirst) == 2
     @test _sp_maxdiff(fromdict, mergedfirst) < 1e-12 && _sp_maxdiff(fromvector, mergedfirst) < 1e-12
 
     # a rotation in a mixed layer is recognised however it lists its qubits
