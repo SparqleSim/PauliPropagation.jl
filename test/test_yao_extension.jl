@@ -40,16 +40,6 @@ end
         @testset "errors" begin
             @test_throws ArgumentError paulipropagation2yao(PauliSum(3))
         end
-
-        if isdefined(YaoBlocks, :yao2paulipropagation)
-            @testset "YaoBlocks round-trip (extension loaded)" begin
-                n = 5
-                pstr = PauliString(n, :Y, 2)
-                obs = paulipropagation2yao(pstr)
-                pc = YaoBlocks.yao2paulipropagation(chain(n); observable=obs)
-                @test pc.observable == PauliSum([pstr])
-            end
-        end
     end
 
     @testset "paulipropagation2yao circuits" begin

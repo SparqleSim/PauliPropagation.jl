@@ -33,7 +33,7 @@ ProfileCanvas = "0.1.6"
 StatsBase = "0.34"
 Test = "1.10"
 UUIDs = "1.10"
-YaoBlocks = "0.14"
+YaoBlocks = "0.14.0 - 0.14.1"
 julia = "1.10"
 
 [extras]
