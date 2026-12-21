@@ -6,7 +6,7 @@
 
 
 """
-    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, keep_rel_dual=0.03, kwargs...)
+    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, keep_rel_dual=0.03, max_backward_terms=nothing, kwargs...)
 
 Compute `overlapfunc(propagate(circuit, psum, params; kwargs...))` together with its gradient with
 respect to `params`, in one paired forward and backward sweep costing O(length(circuit)) gate applications.
@@ -25,6 +25,10 @@ The backward sweep keeps a Pauli string that `min_abs_coeff`, `min_rel_coeff` or
 derivative of the expectation by its coefficient is, in absolute value, at least `keep_rel_dual` times the largest such
 derivative over the Pauli strings of the propagated operator.
 With `keep_rel_dual=Inf`, the backward sweep truncates by the coefficients of the operator alone.
+The backward sweep undoes the gates on the truncated operator, which can leave it with more Pauli strings than the
+forward sweep ever held. `max_backward_terms` gives the backward sweep a term budget of its own, which takes the place
+of `max_terms` there and is applied like it: the Pauli strings that `keep_rel_dual` keeps are kept beyond the budget.
+Without it, the backward sweep keeps to the `max_terms` of the forward sweep, if one is passed.
 Returns `(expec, grad)`.
 
 This design is adapted from the publication ``Backpropagating Pauli Propagation'' by Lin et al. (arXiv:2607.15184).
@@ -44,7 +48,7 @@ function rewindgradient!(circuit, psum::AbstractPauliSum, params, overlapfunc; k
 end
 
 function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, params, overlapfunc; thread::Bool=true,
-    keep_rel_dual::Real=0.03, customtruncfunc=nothing, kwargs...)
+    keep_rel_dual::Real=0.03, max_backward_terms=nothing, customtruncfunc=nothing, kwargs...)
     # check that the only parameterized gates are PauliRotations and layers of them
     @assert all(_isdifferentiable, circuit) "All parameterized gates must be PauliRotations or GateLayers of them."
     @assert all(_isrewindable, circuit) "Noise channels are not supported because they cannot be undone."
@@ -68,7 +72,9 @@ function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, 
         return expec, state.grad
     end
     keep = _KeepAbsDual(keep_rel_dual * max_abs_dual, customtruncfunc)
-    PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; thread, customtruncfunc=keep, kwargs...)
+    # `max_backward_terms` is the `max_terms` of the backward sweep
+    backward_kwargs = isnothing(max_backward_terms) ? kwargs : (; kwargs..., max_terms=max_backward_terms)
+    PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; thread, customtruncfunc=keep, backward_kwargs...)
 
     return expec, state.grad
 end
