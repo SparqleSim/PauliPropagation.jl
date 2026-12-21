@@ -124,8 +124,8 @@ end
 
         for max_weight in (3, 4)
             stock = propagate(circuit, VectorPauliSum(pstr), thetas; min_abs_coeff=0.0, max_weight)
-            fused = Performance.propagate(circuit, VectorPauliSum(pstr), thetas; min_abs_coeff=0.0, max_weight, fused=true)
-            unthreaded = Performance.propagate(circuit, VectorPauliSum(pstr), thetas; min_abs_coeff=0.0, max_weight, fused=true, thread=false)
+            fused = Performance.propagate(circuit, VectorPauliSum(pstr), thetas; min_abs_coeff=0.0, max_weight, fused=true, layers=false)
+            unthreaded = Performance.propagate(circuit, VectorPauliSum(pstr), thetas; min_abs_coeff=0.0, max_weight, fused=true, layers=false, thread=false)
 
             stock_dict = Dict(zip(paulis(stock), coefficients(stock)))
             fused_dict = Dict(zip(paulis(fused), coefficients(fused)))
@@ -371,4 +371,67 @@ end
     @test length(nothread) < length(grown) ÷ 2  # sanity check that terms really are dropped
     @test asdict(nothread) == stock
     @test asdict(threaded) == stock
+end
+
+@testset "Performance.propagate gathers layers where they are expected to pay on the type of sum" begin
+    nq = 36
+    function layersizes(circuit, thing)
+        layered, _ = Performance._torotationlayers(circuit, zeros(countparameters(circuit)), thing)
+        return [length(gate.gates) for gate in layered if gate isa GateLayer]
+    end
+    vector = VectorPauliSum(nq)
+    dict = PauliSum(nq)
+    multi = MultiPauliSum(VectorPauliSum(nq), 2)
+
+    # 16 rotations form a layer on arrays but stay single gates on a dictionary, and a layer of the circuit stays
+    rotations = Gate[PauliRotation(:X, qind) for qind in 1:16]
+    @test layersizes(rotations, vector) == [16] && layersizes(rotations, multi) == [16]
+    @test isempty(layersizes(rotations, dict)) && isempty(layersizes(rotations[1:15], vector))
+    @test layersizes([rotations; [PauliRotation(:X, qind) for qind in 17:nq]], dict) == [36]
+    @test layersizes(Gate[GateLayer(rotations[1:2])], vector) == [2]
+
+    # other gates stay as they are
+    cz = Gate[CliffordGate(:CZ, [qind, qind + 1]) for qind in 1:2:nq-1]
+    noise = Gate[DepolarizingNoise(qind) for qind in 1:nq]
+    @test isempty(layersizes(cz, dict)) && isempty(layersizes(noise, vector))
+end
+
+@testset "Performance.propagate with layers agrees with its gates one by one" begin
+    # Z and ZZ rotations on eight qubits, which commute and form a layer on every sum, then X rotations and CZ gates
+    nq = 8
+    pairs = [[qind1, qind2] for qind1 in 1:nq for qind2 in qind1+1:nq]
+    circuit = Gate[
+        [PauliRotation(:Z, qind) for qind in 1:nq]; [PauliRotation([:Z, :Z], pair) for pair in pairs];
+        [PauliRotation(:X, qind) for qind in 1:nq]; [CliffordGate(:CZ, pair) for pair in pairs]
+    ]
+    Random.seed!(11)
+    thetas = randn(countparameters(circuit))
+
+    # a dense sum
+    psum = PauliSum(nq)
+    for _ in 1:3000
+        add!(psum, PauliString(nq, rand([:I, :X, :Y, :Z], nq), 1:nq, randn()))
+    end
+    asdict(thing) = Dict(pstr => coeff for (pstr, coeff) in thing)
+    for thing in (psum, VectorPauliSum(psum), MultiPauliSum(VectorPauliSum(psum), 2))
+        layered, _ = Performance._torotationlayers(circuit, thetas, thing)
+        @test any(gate -> gate isa GateLayer, layered)
+        with_layers = asdict(Performance.propagate(circuit, thing, thetas; min_abs_coeff=0.0))
+        without_layers = asdict(Performance.propagate(circuit, thing, thetas; min_abs_coeff=0.0, layers=false))
+        @test keys(with_layers) == keys(without_layers)
+        @test all(isapprox(coeff, without_layers[pstr]; atol=1e-12) for (pstr, coeff) in with_layers)
+    end
+end
+
+@testset "Performance.propagate rejects a term budget, which the fused path does not implement, in a layer too" begin
+    # Z and ZZ rotations that `propagate` gathers into a single layer on every sum
+    nq = 8
+    circuit = Gate[[PauliRotation(:Z, qind) for qind in 1:nq]; [PauliRotation([:Z, :Z], [qind1, qind2]) for qind1 in 1:nq for qind2 in qind1+1:nq]]
+    thetas = fill(0.1, countparameters(circuit))
+    psum = PauliSum(PauliString(nq, :X, 1))
+    for thing in (psum, VectorPauliSum(psum), MultiPauliSum(VectorPauliSum(psum), 2))
+        layered, _ = Performance._torotationlayers(circuit, thetas, thing)
+        @test only(layered) isa GateLayer
+        @test_throws ArgumentError Performance.propagate(circuit, thing, thetas; max_terms=100)
+    end
 end
