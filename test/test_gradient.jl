@@ -289,13 +289,11 @@ end
         end
         params = [0.2 + 0.1 * k for k in 1:countparameters(circuit)]
 
-        # a custom truncation that drops what min_abs_coeff drops gives the same gradient, in both sweeps, when the
-        # backward sweep keeps no Pauli string for its dual
+        # a custom truncation that drops what min_abs_coeff drops gives the same gradient, in both sweeps
         below_threshold(pstr, coeff::Float64) = abs(coeff) < 1e-3
         for psum in (VectorPauliSum(PauliString(nq, :Z, 2)), PauliSum(PauliString(nq, :Z, 2)))
-            expec, grad = rewindgradient(circuit, psum, params, overlapwithzero; min_abs_coeff=0.0, customtruncfunc=below_threshold,
-                keep_rel_dual=Inf)
-            ref_expec, ref_grad = rewindgradient(circuit, psum, params, overlapwithzero; min_abs_coeff=1e-3, keep_rel_dual=Inf)
+            expec, grad = rewindgradient(circuit, psum, params, overlapwithzero; min_abs_coeff=0.0, customtruncfunc=below_threshold)
+            ref_expec, ref_grad = rewindgradient(circuit, psum, params, overlapwithzero; min_abs_coeff=1e-3)
             untruncated_grad = rewindgradient(circuit, psum, params, overlapwithzero; min_abs_coeff=0.0)[2]
             @test expec == ref_expec
             @test grad == ref_grad
@@ -305,76 +303,6 @@ end
             rel_grad = rewindgradient(circuit, psum, params, overlapwithzero; min_abs_coeff=0.0, min_rel_coeff=1e-14)[2]
             @test rel_grad ≈ untruncated_grad
         end
-    end
-
-    @testset "keep_rel_dual keeps Pauli strings with a large dual" begin
-        # A backward sweep after the same forward sweep, truncated by `backward_truncation` on the coefficients of the
-        # operator alone. With keep_rel_dual = Inf, rewindgradient truncates as it does, and with keep_rel_dual = 0, it
-        # drops nothing that the coefficients would, as one that truncates nothing.
-        function plainbackwardgradient(circuit, psum, params, backward_truncation; truncation...)
-            cache = PropagationCache(deepcopy(psum))
-            propagate!(circuit, cache, params; truncation...)
-            dual_cache = PP.wrapdual(cache, overlapwithzero)
-            undo_circuit, undo_params = PP._preparecircuit(circuit, params, false)
-            state = PP._BackwardSweepState(dual_cache, PP._zerogradient(undo_params), 0)
-            PB._propagate!(PP._undostep!, undo_circuit, state, undo_params; backward_truncation...)
-            return state.grad
-        end
-
-        # Inf keeps nothing for its dual, 0 keeps everything, and the default keeps some of what the coefficients drop
-        function checkkeepreldual(circuit, psum, params; truncation...)
-            expec, kept = rewindgradient(circuit, psum, params, overlapwithzero; truncation...)
-            none_expec, none_kept = rewindgradient(circuit, psum, params, overlapwithzero; truncation..., keep_rel_dual=Inf)
-            all_expec, all_kept = rewindgradient(circuit, psum, params, overlapwithzero; truncation..., keep_rel_dual=0.0)
-            plain = plainbackwardgradient(circuit, psum, params, truncation; truncation...)
-            reference = plainbackwardgradient(circuit, psum, params, (; min_abs_coeff=0.0); truncation...)
-            kept, none_kept, all_kept, plain, reference =
-                (reduce(vcat, grad) for grad in (kept, none_kept, all_kept, plain, reference))
-
-            # the forward sweep does not see keep_rel_dual
-            @test expec == none_expec == all_expec
-            @test none_kept ≈ plain rtol = 1e-12
-            @test all_kept ≈ reference rtol = 1e-12
-            @test !isapprox(plain, reference; rtol=1e-6)
-            @test !isapprox(kept, plain; rtol=1e-6)
-
-            # the threshold is relative to the duals, so an overlap four times as large keeps the same Pauli strings
-            scaled = rewindgradient(circuit, psum, params, pobj -> 4 * overlapwithzero(pobj); truncation...)[2]
-            @test reduce(vcat, scaled) ≈ 4 .* kept rtol = 1e-12
-        end
-
-        nq = 4
-        circuit = Gate[]
-        for _ in 1:3
-            append!(circuit, [PauliRotation(:X, q) for q in 1:nq])
-            append!(circuit, [PauliRotation([:Z, :Z], [q, q + 1]) for q in 1:nq-1])
-            push!(circuit, PauliRotation(:Y, 2))
-            push!(circuit, CliffordGate(:H, [3]))
-        end
-        params = [0.2 + 0.1 * k for k in 1:countparameters(circuit)]
-        for psum in (VectorPauliSum(PauliString(nq, :Z, 2)), PauliSum(PauliString(nq, :Z, 2)))
-            checkkeepreldual(circuit, psum, params; min_abs_coeff=1e-3)
-            # a relative threshold is resolved before every gate, and the dual keeps Pauli strings below it too
-            checkkeepreldual(circuit, psum, params; min_abs_coeff=0.0, min_rel_coeff=1e-3)
-        end
-
-        # layers of rotations undone class by class, and a Clifford gate between them; every Pauli string on the first four
-        # qubits fills classes enough that a layer pass reaches its creation floor
-        nq = 8
-        odd_bonds = [(i, i + 1) for i in 1:2:nq-1]
-        even_bonds = [(i, i % nq + 1) for i in 2:2:nq]
-        layers = Gate[]
-        for _ in 1:2
-            append!(layers, [PauliRotationLayer(:X, 1:nq), PauliRotationLayer([:Z, :Z], odd_bonds), CliffordGate(:H, [3]),
-                PauliRotationLayer([:Z, :Z], even_bonds)])
-        end
-        layer_params = [fill(0.25 + 0.05 * k, length(layer.gates)) for (k, layer) in enumerate(layers) if layer isa GateLayer]
-        dense_obs = PauliSum(nq)
-        for code in 0:255
-            symbols = [(:I, :X, :Y, :Z)[((code >> (2 * (q - 1))) & 3) + 1] for q in 1:4]
-            add!(dense_obs, symbols, 1:4, 0.6^count(!=(:I), symbols) * (1 + 0.1 * (code % 7)))
-        end
-        checkkeepreldual(layers, VectorPauliSum(dense_obs), layer_params; min_abs_coeff=1e-2)
     end
 
     @testset "Circuits with rotation layers" begin
@@ -531,8 +459,7 @@ end
             free_forward_counts, free_backward_counts = sweepcounts(free_counts, n_gates)
             # a budget of 20% more Pauli strings than the forward sweep ends with
             budget = ceil(Int, 1.2 * free_forward_counts[end])
-            # the budget alone, without the Pauli strings that the backward sweep keeps for their dual
-            counts = @countpaulis (expec, grad) = gradient(; max_backward_terms=budget, keep_rel_dual=Inf)
+            counts = @countpaulis (expec, grad) = gradient(; max_backward_terms=budget)
             forward_counts, backward_counts = sweepcounts(counts, n_gates)
 
             # the forward sweep is as without the budget
@@ -543,13 +470,6 @@ end
             @test maximum(backward_counts) <= 1.05 * budget
             @test all(entry -> all(isfinite, entry), grad) && any(entry -> any(!iszero, entry), grad)
 
-            # the Pauli strings kept for their dual are kept beyond the budget, still short of the sweep without it, and
-            # bring the gradient closer to the one without it
-            kept_counts = @countpaulis (_, kept_grad) = gradient(; max_backward_terms=budget)
-            @test maximum(sweepcounts(kept_counts, n_gates)[2]) < maximum(free_backward_counts)
-            graderror(gradient) = sum(abs2, reduce(vcat, gradient) - reduce(vcat, free_result[2]))
-            @test graderror(kept_grad) < graderror(grad)
-
             # a budget that the backward sweep stays within changes nothing
             roomy_expec, roomy_grad = gradient(; max_backward_terms=4^nq)
             @test roomy_expec == free_result[1]
@@ -558,9 +478,9 @@ end
             # in the backward sweep it takes the place of `max_terms`, whether it is the smaller budget or the larger
             max_terms = 200
             @test gradient(; max_terms, max_backward_terms=max_terms) == gradient(; max_terms)
-            counts = @countpaulis gradient(; max_terms=4^nq, max_backward_terms=budget, keep_rel_dual=Inf)
+            counts = @countpaulis gradient(; max_terms=4^nq, max_backward_terms=budget)
             @test maximum(sweepcounts(counts, n_gates)[2]) <= 1.05 * budget
-            counts = @countpaulis gradient(; max_terms, max_backward_terms=4^nq, keep_rel_dual=Inf)
+            counts = @countpaulis gradient(; max_terms, max_backward_terms=4^nq)
             @test maximum(sweepcounts(counts, n_gates)[1]) <= 1.05 * max_terms < maximum(sweepcounts(counts, n_gates)[2])
         end
     end
