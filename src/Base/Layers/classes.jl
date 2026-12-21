@@ -119,6 +119,48 @@ end
 # the rules that a task applies the gates with: those of the plan, unless its scratch holds rules of its own
 _rulesof(scratch, plan::LayerPlan) = plan.rules
 
+"""
+    _probeclasses(plan, prop_cache, n_hash_groups; thread=true)
+
+The terms and coefficients of the classes in one of `n_hash_groups` groups of about equal size, with all of their terms.
+The classes are grouped by the hash of their representative, so which classes are probed does not depend on the
+coefficients.
+"""
+function _probeclasses(plan::LayerPlan, prop_cache::AbstractPropagationCache, n_hash_groups::Int; thread::Bool=true)
+    TT = termtype(prop_cache)
+    CT = coefftype(prop_cache)
+    storage = StorageType(prop_cache)
+    # the classes whose hash lies in the lowest `n_hash_groups`-th of all hashes
+    largest_hash = typemax(UInt64) ÷ UInt64(n_hash_groups)
+    workspace = _takeworkspace(TT, CT, ClassScratch{TT,CT})
+    try
+        # the sum is read by the tasks of a pass, which leaves an array sum room for the pass that follows
+        sources = _passsources(storage, prop_cache, workspace, thread)
+        probe_terms = [TT[] for _ in sources]
+        probe_coeffs = [CT[] for _ in sources]
+        function probe_source!(source_id)
+            source, _ = sources[source_id]
+            _probesource!(probe_terms[source_id], probe_coeffs[source_id], plan, source, largest_hash)
+        end
+        _eachsource(probe_source!, storage, prop_cache, length(sources), thread)
+        return reduce(vcat, probe_terms), reduce(vcat, probe_coeffs)
+    finally
+        _putbackworkspace!(workspace)
+    end
+end
+
+# adds the terms of `source` whose class is probed, with their coefficients
+function _probesource!(probe_terms, probe_coeffs, plan::LayerPlan, source, largest_hash::UInt64)
+    for (term, coeff) in source
+        # a class is probed when the hash of its representative is small enough
+        if _classhash(_classrepresentative(plan, term)) % UInt64 <= largest_hash
+            push!(probe_terms, term)
+            push!(probe_coeffs, coeff)
+        end
+    end
+    return probe_terms
+end
+
 # The scratch of a task of a layer pass: a cache over a hashed sum, into which the task loads the classes it applies the
 # gates to, one after the other. The sum is on no number of sites in particular, since it holds the terms of any layer
 # on its term type.

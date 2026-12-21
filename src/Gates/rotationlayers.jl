@@ -60,14 +60,26 @@ _hasrotationpath(layer::GateLayer, prop_cache::AbstractPropagationCache) =
     all(_isrotation, layer.gates) && PropagationBase._canapplylayer(prop_cache)
 
 # Applies the rotations of the layer in one pass over the sum, class by class, truncating after every rotation.
+# With a term budget, the pass truncates below a threshold found on some of the classes, and about `max_terms` Pauli
+# strings, those with the largest coefficients, are kept after it.
 function _applyrotationlayer!(layer::GateLayer, prop_cache::AbstractPropagationCache, params;
     min_abs_coeff::Real=1e-10, max_weight::Real=Inf, max_freq::Real=Inf, max_sins::Real=Inf, min_rel_coeff=nothing,
-    customtruncfunc=nothing, thread::Bool=true, kwargs...)
+    max_terms=nothing, customtruncfunc=nothing, thread::Bool=true, kwargs...)
 
-    truncfunc = buildtruncfunc(prop_cache; min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
     rotations, angles = _rotationsandangles(layer, params)
     plan = _preparelayer(rotations, angles, prop_cache)
+    pass_min_abs_coeff = if isnothing(max_terms)
+        min_abs_coeff
+    else
+        _budgetthreshold(plan, prop_cache, max_terms;
+            min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread)
+    end
+    truncfunc = buildtruncfunc(prop_cache;
+        min_abs_coeff=pass_min_abs_coeff, max_weight, max_freq, max_sins, min_rel_coeff, customtruncfunc, thread)
     PropagationBase._applypass!(prop_cache, plan, truncfunc; thread)
+    if !isnothing(max_terms)
+        truncate!(prop_cache; min_abs_coeff, max_terms, customtruncfunc, thread)
+    end
     return prop_cache
 end
 
@@ -84,6 +96,48 @@ function _rotationsandangles(layer::GateLayer, params)
     pushrotation!(gate) = pushrotation!(gate, _angleof(gate))
     PropagationBase._foreachgate(pushrotation!, layer, params)
     return rotations, [angle for angle in angles]
+end
+
+
+### A term budget in one pass
+
+# A layer of rotations applies a term budget in one pass once the sum and the budget hold at least this many Pauli
+# strings, enough for the probe classes to tell the threshold. Smaller sums and budgets apply the gates one by one.
+const _MIN_TERMS_FOR_BUDGET_PASS = 16384
+
+# The classes are split into at most this many groups by hash, one of which is probed, with at least about this many
+# Pauli strings.
+const _MAX_HASH_GROUPS = 32
+const _MIN_PROBE_TERMS = 4096
+
+# The threshold below which one pass of the layer truncates after every rotation so that it keeps about `max_terms`
+# Pauli strings, and at least `min_abs_coeff`. It is found by applying the layer to the classes of one group by hash, the
+# probe, at several thresholds.
+function _budgetthreshold(plan, prop_cache::AbstractPropagationCache, max_terms;
+    min_abs_coeff, max_weight, max_freq, max_sins, customtruncfunc, thread::Bool)
+
+    n_terms = length(prop_cache)
+    # the search starts at the `max_terms`-th largest coefficient before the layer, or near the smallest one of fewer
+    start = max(min_abs_coeff, topkabscoeff(prop_cache, max(1, min(n_terms - 1, max_terms)); rtol=0.0, thread))
+
+    n_hash_groups = clamp(n_terms ÷ _MIN_PROBE_TERMS, 1, _MAX_HASH_GROUPS)
+    probe_terms, probe_coeffs = PropagationBase._probeclasses(plan, prop_cache, n_hash_groups; thread)
+    # without a probe, the threshold of the budget before the layer
+    if isempty(probe_terms)
+        return start
+    end
+    # the probe's part of the budget is its part of the Pauli strings
+    probe_budget = length(probe_terms) / n_terms * max_terms
+
+    nq = nqubits(prop_cache)
+    function applytoprobe(threshold)
+        probe = PropagationCache(VectorPauliSum(nq, copy(probe_terms), copy(probe_coeffs)))
+        truncfunc = buildtruncfunc(probe;
+            min_abs_coeff=threshold, max_weight, max_freq, max_sins, customtruncfunc, thread)
+        PropagationBase._applypass!(probe, plan, truncfunc; thread)
+        return probe
+    end
+    return PropagationBase._searchthreshold(applytoprobe, Float64(start), probe_budget, min_abs_coeff; thread)
 end
 
 
