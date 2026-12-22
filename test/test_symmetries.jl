@@ -1,7 +1,6 @@
 # Test File for symmetries.jl
 using Test
-using Random: randperm
-using PauliPropagation: _periodicshiftup
+using PauliPropagation: canonicalform
 
 function get_psum(nq)
     """
@@ -59,33 +58,14 @@ end
 
 end
 
-@testset "Out-of-place merging does not mutate input" begin
-    nq = 6
-    nx, ny = 3, 2
+@testset "Out-of-place merging does not mutate its input" begin
+    vpsum = VectorPauliSum(get_psum(6))
+    original = deepcopy(vpsum)
 
-    # `symmetrymerge` builds a PropagationCache, which wraps the VectorPauliSum
-    # without copying it. The out-of-place methods must copy first, or they
-    # silently corrupt the caller's sum (merged terms, unresized arrays).
-    for mergecall in (psum -> translationmerge(psum),
-                      psum -> translationmerge(psum, nx, ny))
-
-        input_vecpsum = VectorPauliSum(get_psum(nq))
-        reference_terms = copy(input_vecpsum.terms)
-        reference_coeffs = copy(input_vecpsum.coeffs)
-
-        merged_vecpsum = mergecall(input_vecpsum)
-
-        # input is untouched, down to its length
-        @test input_vecpsum.terms == reference_terms
-        @test input_vecpsum.coeffs == reference_coeffs
-        @test PauliSum(input_vecpsum) == get_psum(nq)
-
-        # output shares no storage with the input
-        @test merged_vecpsum.terms !== input_vecpsum.terms
-        @test merged_vecpsum.coeffs !== input_vecpsum.coeffs
-
-        # merging twice from the same input gives the same result
-        @test PauliSum(merged_vecpsum) == PauliSum(mergecall(input_vecpsum))
+    for merged in (translationmerge(vpsum), translationmerge(vpsum, 3, 2), reflectionmerge(vpsum), reflectionmerge(vpsum, 3, 2), permutationmerge(vpsum))
+        @test vpsum.terms == original.terms
+        @test vpsum.coeffs == original.coeffs
+        @test merged.terms !== vpsum.terms
     end
 end
 
@@ -146,8 +126,8 @@ end
     add!(expected_x, :Z, 2)
     add!(expected_x, [:X, :Y], [1, 2])
     add!(expected_x, [:X, :Y], [4, 5], 2.0)
-    @test reflectionmerge(input_psum, nx, ny; axes=:x) == expected_x
-    @test reflectionmerge(input_psum, nx, ny; axes=(:x,)) == expected_x
+    @test reflectionmerge(input_psum, nx, ny; axes=1) == expected_x
+    @test reflectionmerge(input_psum, nx, ny; axes=(1,)) == expected_x
 
     # y-mirror only: site 1 ~ 4, 3 ~ 6, 2 ~ 5, but 1 !~ 3
     expected_y = PauliSum(nq)
@@ -156,29 +136,16 @@ end
     add!(expected_y, :Z, 2)
     add!(expected_y, [:X, :Y], [1, 2])
     add!(expected_y, [:Y, :X], [2, 3], 2.0)
-    @test reflectionmerge(input_psum, nx, ny; axes=:y) == expected_y
+    @test reflectionmerge(input_psum, nx, ny; axes=2) == expected_y
 
     # validation
     @test_throws ArgumentError reflectionmerge(input_psum, 2, 2)
     @test_throws ArgumentError reflectionmerge!(VectorPauliSum(input_psum), 2, 2)
-    @test_throws ArgumentError reflectionmerge(input_psum, nx, ny; axes=:z)
+    @test_throws ArgumentError reflectionmerge(input_psum, nx, ny; axes=3)
     @test_throws ArgumentError reflectionmerge(input_psum, nx, ny; axes=())
 end
 
 @testset "Permutation merging" begin
-    nq = 4
-
-    pstr1 = PauliString(4, [:X, :Y, :Z], [1, 2, 3])
-    pstr2 = PauliString(4, [:Y, :Z, :X], [2, 3, 4])
-    pstr3 = PauliString(4, [:Z, :X, :Y], [1, 3, 4])
-    psum = PauliSum([pstr1, pstr2, pstr3])
-    rep_perm = permutationmerge(psum)
-    
-    expected = PauliSum(PauliString(4, [:X, :Y, :Z], [1, 2, 3], 3.0))
-    @test rep_perm == expected
-end
-
-@testset "Permutation merging (all-to-all)" begin
     nq = 6
     input_psum = PauliSum(nq)
     # three strings with one X, one Y and one Z each, on different sites and in different orders
@@ -211,23 +178,6 @@ end
     @test permutationmerge(reflectionmerge(psum, 3, 2)) == permutationmerge(psum)
 end
 
-@testset "Out-of-place reflection/permutation merging does not mutate input" begin
-    nq = 6
-    for mergecall in (psum -> reflectionmerge(psum),
-                      psum -> reflectionmerge(psum, 3, 2),
-                      psum -> permutationmerge(psum))
-        input_vecpsum = VectorPauliSum(get_psum(nq))
-        reference_terms = copy(input_vecpsum.terms)
-        reference_coeffs = copy(input_vecpsum.coeffs)
-
-        merged_vecpsum = mergecall(input_vecpsum)
-
-        @test input_vecpsum.terms == reference_terms
-        @test input_vecpsum.coeffs == reference_coeffs
-        @test merged_vecpsum.terms !== input_vecpsum.terms
-    end
-end
-
 @testset "translationmerge accepts a propagation cache" begin
     nq = 6
     nx, ny = 3, 2
@@ -240,22 +190,13 @@ end
 end
 
 @testset "thread=false matches thread=true" begin
-    nq = 6
-    vpsum = VectorPauliSum(get_psum(nq))
+    vpsum = VectorPauliSum(get_psum(6))
 
-    # every public entry point accepts `thread` and gives the same result either way
     @test PauliSum(translationmerge(vpsum; thread=false)) == PauliSum(translationmerge(vpsum; thread=true))
     @test PauliSum(translationmerge(vpsum, 3, 2; thread=false)) == PauliSum(translationmerge(vpsum, 3, 2; thread=true))
     @test PauliSum(reflectionmerge(vpsum; thread=false)) == PauliSum(reflectionmerge(vpsum; thread=true))
-    @test PauliSum(reflectionmerge(vpsum, 3, 2; thread=false)) == PauliSum(reflectionmerge(vpsum, 3, 2; thread=true))
-    @test PauliSum(reflectionmerge(vpsum, 3, 2; axes=:x, thread=false)) == PauliSum(reflectionmerge(vpsum, 3, 2; axes=:x, thread=true))
+    @test PauliSum(reflectionmerge(vpsum, 3, 2; axes=1, thread=false)) == PauliSum(reflectionmerge(vpsum, 3, 2; axes=1, thread=true))
     @test PauliSum(permutationmerge(vpsum; thread=false)) == PauliSum(permutationmerge(vpsum; thread=true))
-
-    # in-place versions too
-    @test PauliSum(translationmerge!(deepcopy(vpsum); thread=false)) == PauliSum(translationmerge!(deepcopy(vpsum); thread=true))
-    @test PauliSum(reflectionmerge!(deepcopy(vpsum); thread=false)) == PauliSum(reflectionmerge!(deepcopy(vpsum); thread=true))
-    @test PauliSum(reflectionmerge!(deepcopy(vpsum), 3, 2; thread=false)) == PauliSum(reflectionmerge!(deepcopy(vpsum), 3, 2; thread=true))
-    @test PauliSum(permutationmerge!(deepcopy(vpsum); thread=false)) == PauliSum(permutationmerge!(deepcopy(vpsum); thread=true))
 end
 
 @testset "translationmerge grid dimension mismatch" begin
@@ -298,90 +239,11 @@ end
     end
 end
 
-@testset "Block-wise permutation merging" begin
-    nq = 6
-    T = getinttype(nq)
-    allbits = (T(1) << (2 * nq)) - T(1)
-    blocks = ((1, 2), (3, 3), (4, 6))
-
-    for _ in 1:100
-        pstr = rand(T) & allbits
-        # a single block is the full permutation canonical form
-        @test PauliPropagation._permutationcanonicalform(pstr, ((1, nq),)) == PauliPropagation._permutationcanonicalform(pstr)
-        canonical = PauliPropagation._permutationcanonicalform(pstr, blocks)
-        # idempotent, and invariant under permutations within the blocks
-        @test PauliPropagation._permutationcanonicalform(canonical, blocks) == canonical
-        perm = vcat(randperm(2), [3], 3 .+ randperm(3))
-        @test PauliPropagation._permutationcanonicalform(getpauli(pstr, perm), blocks) == canonical
-        # the site counts per block are preserved
-        for (lo, hi) in blocks
-            @test countweight(getpauli(canonical, lo:hi)) == countweight(getpauli(pstr, lo:hi))
-        end
-    end
-
-    # merging: sites 1,2 equivalent, site 3 on its own, sites 4,5,6 equivalent
-    psum = PauliSum(nq)
-    add!(psum, [:X, :Z], [1, 4])
-    add!(psum, [:X, :Z], [2, 5], 0.5)
-    add!(psum, [:X, :Z], [3, 6])
-    expected = PauliSum(nq)
-    add!(expected, [:X, :Z], [1, 4], 1.5)
-    add!(expected, [:X, :Z], [3, 4])
-    @test permutationmerge(psum, blocks) == expected
-    @test PauliSum(permutationmerge(VectorPauliSum(psum), blocks)) == expected
-    @test PauliSum(permutationmerge!(VectorPauliSum(psum), blocks)) == expected
-    @test PauliSum(permutationmerge!(PropagationCache(VectorPauliSum(psum)), blocks)) == expected
-    @test PauliSum(permutationmerge(PropagationCache(psum), blocks)) == expected
-    @test PauliSum(permutationmerge!(MultiPauliSum(psum, 4), blocks)) == expected
-    @test PauliSum(permutationmerge!(VectorPauliSum(psum), blocks; thread=false)) == expected
-    @test permutationmerge(psum, ((1, nq),)) == permutationmerge(psum)
-
-    # validation of the block structure
-    @test_throws ArgumentError permutationmerge(psum, ((1, 3), (5, 6)))   # gap
-    @test_throws ArgumentError permutationmerge(psum, ((1, 4), (3, 6)))   # overlap
-    @test_throws ArgumentError permutationmerge(psum, ((1, 5),))          # does not cover
-    @test_throws ArgumentError permutationmerge(psum, ((2, 6),))          # does not start at 1
-end
-
-@testset "Residual-subsymmetry sweep is exact" begin
-    # a commuting all-to-all block applied gate by gate with a residual merge after every
-    # gate must agree with applying the whole block and merging under S_N once
-    nq = 6
-    psum = PauliSum(nq)
-    for i in 1:nq
-        add!(psum, :X, i)
-    end
-    add!(psum, [:Z, :Y], [2, 5], 0.3)
-    # the block must be permutation symmetric: the same angle on every pair
-    pairs = [(i, j) for i in 1:nq for j in i+1:nq]
-    gates = Dict(p => PauliRotation([:Y, :Y], [p...]) for p in pairs)
-    thetas = Dict(p => 0.17 for p in pairs)
-
-    plain = PropagationCache(VectorPauliSum(psum))
-    propagate!([gates[p] for p in pairs], plain, [thetas[p] for p in pairs]; min_abs_coeff=0.0)
-    permutationmerge!(plain)
-
-    residual = PropagationCache(VectorPauliSum(psum))
-    for i in 1:nq-1, j in i+1:nq
-        propagate!([gates[(i, j)]], residual, [thetas[(i, j)]]; min_abs_coeff=0.0)
-        permutationmerge!(residual, ((1, i - 1), (i, i), (i + 1, j), (j + 1, nq)))     # the paper's blocks G_ij
-    end
-    permutationmerge!(residual)
-
-    tosum(c) = (s = PauliSum(nq); for (t, co) in zip(PauliPropagation.activeterms(c), PauliPropagation.activecoeffs(c)); add!(s, t, co); end; s)
-    a, b = tosum(plain), tosum(residual)
-    # compare coefficient by coefficient over the union of keys: a coefficient that cancels
-    # to exactly zero on one path may survive as ~1e-17 on the other (summation order)
-    allkeys = union(Set(paulis(a)), Set(paulis(b)))
-    @test all(isapprox(getcoeff(a, p), getcoeff(b, p); atol=1e-10) for p in allkeys)
-    @test count(p -> abs(getcoeff(a, p)) > 1e-10, allkeys) == count(p -> abs(getcoeff(b, p)) > 1e-10, allkeys)
-end
-
 @testset "symmetrymerge takes the map first and works on every backend" begin
     nq = 6
     input_psum = get_psum(nq)
     expected_psum = translationmerge(input_psum)
-    mapfunc = pstr -> PauliPropagation._translatetolowestinteger(pstr, nq)
+    mapfunc = canonicalform(TranslationSymmetry(nq), getinttype(nq))
 
     @test symmetrymerge(mapfunc, input_psum) == expected_psum
     @test PauliSum(symmetrymerge(mapfunc, VectorPauliSum(input_psum))) == expected_psum

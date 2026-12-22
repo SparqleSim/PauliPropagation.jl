@@ -87,15 +87,50 @@ function _pushlayer!(layered_circuit, layered_params, layer, layer_params, gates
     return
 end
 
-# Whether a Pauli rotation joins the gathered rotations: it commutes with the gathered rotations on its qubits.
+# Whether a gate joins the gathered gates: it commutes with the gathered gates on its qubits.
 function _joinslayer(gate, gates_on_qubit)
-    # rotations on other qubits always commute with it, so only the rotations on its own qubits are compared
+    # gates on other qubits always commute with it, so only the gates on its own qubits are compared
     for qind in qinds(gate)
         if !all(layer_gate -> commutes(gate, layer_gate), get(gates_on_qubit, qind, Gate[]))
             return false
         end
     end
     return true
+end
+
+# The layers of a circuit that holds no `GateLayer`s, each as the positions of its gates in the circuit.
+# A layer holds gates of one kind, Pauli rotations or other gates, that all commute with each other.
+# Unlike `torotationlayers`, this reorders gates: a gate goes into the earliest layer of its kind that it can be moved to past gates it commutes with.
+function _commutinglayers(circuit)
+    layers = Vector{Int}[]
+    # for every layer its gates on each qubit, which a new gate is compared with
+    gates_on_qubit = Dict{Int,Vector{Gate}}[]
+    for (position, gate) in enumerate(circuit)
+        layer = _earliestlayer(gate, circuit, layers, gates_on_qubit)
+        if layer > length(layers)
+            push!(layers, Int[])
+            push!(gates_on_qubit, Dict{Int,Vector{Gate}}())
+        end
+        push!(layers[layer], position)
+        for qind in qinds(gate)
+            push!(get!(Vector{Gate}, gates_on_qubit[layer], qind), gate)
+        end
+    end
+    return layers
+end
+
+# the index of the layer that `gate` goes into, one past the last layer if it starts a new one
+function _earliestlayer(gate, circuit, layers, gates_on_qubit)
+    earliest = length(layers) + 1
+    for layer in reverse(eachindex(layers))
+        if !_joinslayer(gate, gates_on_qubit[layer])
+            break
+        end
+        if _isrotation(gate) == _isrotation(circuit[first(layers[layer])])
+            earliest = layer
+        end
+    end
+    return earliest
 end
 
 

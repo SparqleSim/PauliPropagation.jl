@@ -225,3 +225,29 @@ end
     end
     return mask
 end
+
+
+# The moves that take the Pauli on every site `i` to site `perm[i]`: masks of the sites that move by the same distance, each with that distance in bits.
+# A translation of a periodic lattice needs only a few of them, whatever the number of sites.
+function _sitemoves(::Type{TT}, perm) where {TT<:PauliStringType}
+    masks = Dict{Int,TT}()
+    for (site, target) in enumerate(perm)
+        shift = 2 * (target - site)
+        masks[shift] = get(masks, shift, zero(TT)) | _pauliwindowmask(TT, site, site)
+    end
+    return [(mask, shift) for (shift, mask) in masks]
+end
+
+# This function moves the Paulis of the integer Pauli string by the moves of `_sitemoves`.
+function _permutesites(pstr::PauliStringType, moves)
+    permuted = zero(pstr)
+    for (mask, shift) in moves
+        paulis = pstr & mask
+        permuted |= if shift >= 0
+            paulis << shift
+        else
+            paulis >> -shift
+        end
+    end
+    return permuted
+end

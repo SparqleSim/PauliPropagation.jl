@@ -6,7 +6,7 @@
 
 
 """
-    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; thread=true, max_backward_terms=nothing, kwargs...)
+    rewindgradient(circuit, psum::AbstractPauliSum, params, overlapfunc; symmetry=nothing, thread=true, max_backward_terms=nothing, kwargs...)
 
 Compute `overlapfunc(propagate(circuit, psum, params; kwargs...))` together with its gradient with
 respect to `params`, in one paired forward and backward sweep costing O(length(circuit)) gate applications.
@@ -25,6 +25,9 @@ The backward sweep undoes the gates on the truncated operator, which can leave i
 forward sweep ever held. `max_backward_terms` gives the backward sweep a term budget of its own, which takes the place
 of `max_terms` there and is applied like it.
 Without it, the backward sweep keeps to the `max_terms` of the forward sweep, if one is passed.
+With a symmetry group as `symmetry`, both sweeps merge the Pauli strings that it maps onto each other, as `symmetrypropagate` does,
+which takes the same `kwargs`. The circuit and `overlapfunc` must then have the symmetry.
+Gates that the symmetry maps onto each other get the mean of their derivatives, which are equal if `psum` has the symmetry as well.
 Returns `(expec, grad)`.
 
 This design is adapted from the publication ``Backpropagating Pauli Propagation'' by Lin et al. (arXiv:2607.15184).
@@ -43,14 +46,23 @@ function rewindgradient!(circuit, psum::AbstractPauliSum, params, overlapfunc; k
     return rewindgradient!(circuit, PropagationCache(psum), params, overlapfunc; kwargs...)
 end
 
-function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, params, overlapfunc; thread::Bool=true,
+function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, params, overlapfunc; symmetry=nothing, thread::Bool=true,
     max_backward_terms=nothing, kwargs...)
     # check that the only parameterized gates are PauliRotations and layers of them
     @assert all(_isdifferentiable, circuit) "All parameterized gates must be PauliRotations or GateLayers of them."
-    @assert all(_isrewindable, circuit) "Noise channels are not supported because they cannot be undone."
+    @assert all(_isrewindable, circuit) "Noise channels and `SymmetryMerge`s are not supported because they cannot be undone. To merge by a symmetry group `G`, pass `symmetry=G`."
+
+    # with a symmetry, both sweeps merge the sum by it
+    if isnothing(symmetry)
+        forwardpropagate! = propagate!
+        backpropagate! = _backpropagate!
+    else
+        forwardpropagate! = (args...; kwargs...) -> symmetrypropagate!(symmetry, args...; kwargs...)
+        backpropagate! = (args...; kwargs...) -> _symmetrybackpropagate!(symmetry, args...; kwargs...)
+    end
 
     # forward sweep: ordinary Heisenberg propagation, exactly as in `propagate`.
-    propagate!(circuit, forward_cache, params; thread, kwargs...)
+    forwardpropagate!(circuit, forward_cache, params; thread, kwargs...)
     expec = overlapfunc(activesum(forward_cache))
 
     # the dual sum starts from the final operator, with overlapfunc applied to each of its Pauli strings individually,
@@ -58,14 +70,20 @@ function rewindgradient!(circuit, forward_cache::AbstractPauliPropagationCache, 
     cache = wrapdual(forward_cache, overlapfunc; thread)
 
     # backward sweep: undo gates in the circuit's own original order
+    # `max_backward_terms` is the `max_terms` of the backward sweep
+    backward_kwargs = isnothing(max_backward_terms) ? kwargs : (; kwargs..., max_terms=max_backward_terms)
+    grad = backpropagate!(circuit, cache, params; thread, _unwrapkwargs(; backward_kwargs...)...)
+
+    return expec, grad
+end
+
+# Undoes the gates of the circuit on the operator that carries the dual beside its coefficients, and returns the gradient.
+function _backpropagate!(circuit, cache, params; kwargs...)
     heisenberg = false
     undo_circuit, undo_params = _preparecircuit(circuit, params, heisenberg)
     state = _BackwardSweepState(cache, _zerogradient(undo_params), 0)
-    # `max_backward_terms` is the `max_terms` of the backward sweep
-    backward_kwargs = isnothing(max_backward_terms) ? kwargs : (; kwargs..., max_terms=max_backward_terms)
-    PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; thread, _unwrapkwargs(; backward_kwargs...)...)
-
-    return expec, state.grad
+    PropagationBase._propagate!(_undostep!, undo_circuit, state, undo_params; kwargs...)
+    return state.grad
 end
 
 
@@ -225,6 +243,11 @@ end
 # Every other one has a parent term, its product with the generator, and contributes its own coefficient times the
 # dual coefficient of that parent, with the sign of the product. We find the parent by looking it up in the merged sum.
 function _generatorcommutatordot(::StorageType, gate_mask, cache; thread::Bool=true)
+    return _lookupcommutatordot(identity, gate_mask, cache; thread)
+end
+
+# `representative` returns the Pauli string that a parent term is stored as, which is another one on sums merged by a symmetry
+function _lookupcommutatordot(representative::F, gate_mask, cache; thread::Bool=true) where {F}
     # a lookup needs the sum merged
     merge!(cache; thread)
     op_sum = activesum(cache)
@@ -234,7 +257,7 @@ function _generatorcommutatordot(::StorageType, gate_mask, cache; thread::Bool=t
             return 0.0
         end
         parent_term, sign = paulirotationproduct(gate_mask, term)
-        return real(sign * coeff.coeff * getmergedcoeff(op_sum, parent_term).dual)
+        return real(sign * coeff.coeff * getmergedcoeff(op_sum, representative(parent_term)).dual)
     end
 
     return mapreduce(commutatoroverlap, +, cache; init=0.0, thread)

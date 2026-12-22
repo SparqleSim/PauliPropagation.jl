@@ -243,8 +243,8 @@ export
     TranslationSymmetry,
     ReflectionSymmetry,
     SiteSymmetry,
+    CombinedSymmetry,
     SymmetryMerge,
-    symmetrycircuit,
     symmetrypropagate,
     symmetrypropagate!
 
