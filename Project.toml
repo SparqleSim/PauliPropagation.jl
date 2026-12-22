@@ -1,7 +1,7 @@
 name = "PauliPropagation"
 uuid = "293282d5-3c99-4fb6-92d0-fd3280a19750"
 authors = ["Manuel S. Rudolph"]
-version = "0.9.2"
+version = "0.10.0"
 
 [deps]
 AcceleratedKernels = "6a4ca0a5-0e36-4168-a932-d9be78d558f1"
@@ -33,7 +33,7 @@ ProfileCanvas = "0.1.6"
 StatsBase = "0.34"
 Test = "1.10"
 UUIDs = "1.10"
-YaoBlocks = "0.14"
+YaoBlocks = "0.14.0 - 0.14.1"
 julia = "1.10"
 
 [extras]
