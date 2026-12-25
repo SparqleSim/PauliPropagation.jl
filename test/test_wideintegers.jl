@@ -194,6 +194,27 @@ _signexponent(ps, qs) = sum(_IMPOWER[p+1, q+1] for (p, q) in zip(ps, qs); init=0
         @test occursin("NTupleInteger{$N}(0x$(lpad("2", 16N, '0')))", sprint(show, T[T(1), T(2)]))
     end
 
+    @testset "the highest limb that differs decides the order at N=$N" for N in (8, 9, 10, 16)
+        # pairs that agree above one limb and differ in it or not, with fresh limbs below, which random keys seldom are
+        T = NTupleInteger{N}
+        rng = MersenneTwister(N)
+        comparisons = true
+        for k in 1:N, flip in (one(UInt64), rand(rng, UInt64), zero(UInt64))
+            x = rand(rng, T)
+            y = T(ntuple(i -> i > k ? x.limbs[i] : i == k ? x.limbs[k] ⊻ flip : rand(rng, UInt64), N))
+            bx, by = _big(x), _big(y)
+            comparisons &= isless(x, y) == isless(bx, by) && isless(y, x) == isless(by, bx)
+            comparisons &= (x < y) == (bx < by) && (x <= y) == (bx <= by) && !isless(x, x)
+        end
+        @test comparisons
+
+        # keys that share their highest limbs sort as their values do
+        top = rand(rng, T)
+        xs = [T(ntuple(i -> i > N ÷ 2 ? top.limbs[i] : rand(rng, UInt64), N)) for _ in 1:200]
+        push!(xs, xs[1], xs[2])
+        @test sort(xs) == T.(sort(_big.(xs)))
+    end
+
     @testset "Pauli operations on $nq qubits" for nq in (65, 100, 928, 2528)
         T = getinttype(nq)
         @test T <: NTupleInteger
